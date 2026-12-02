@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.22] - 2026-12-02
+
+### 3D models in F3
+
+- F3 shows STL and 3MF models in 3D: drag to rotate, right-drag to pan, scroll to zoom, with Wireframe and Reset view. The toolbar shows the size and the number of triangles. Works for local and SFTP files.
+- 3MF models keep their colours and materials and show every part of the build.
+- STL and 3MF files are part of the F3 gallery together with images: arrow keys move between them, and F3 shows the thumbnail grid.
+- 3MF thumbnails use the picture the slicer saved in the file; STL models and 3MF files without a usable picture are drawn. FreeCAD exports save a broken picture, so their models are drawn instead.
+- A 3MF model that is too large to show (over 128 MiB, or unpacking to more than 512 MiB) shows the largest picture saved in the file instead of an error.
+
 ## [0.2.21] - 2026-11-28
 
 ### Faster with large folders
