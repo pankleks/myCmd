@@ -20,7 +20,7 @@
     name: string;
     extension: string;
     isDirectory?: boolean;
-    /** Images of the folder; given when the viewed file is one of them. */
+    /** Images and 3D models of the folder; given when the viewed file is one of them. */
     images?: GalleryImage[];
     index?: number;
     onnavigate?: (index: number) => void;
@@ -89,7 +89,7 @@
 
 {#snippet headerActions()}
   {#if gallery}
-    <span class="viewer-position" aria-label="Image position"
+    <span class="viewer-position" aria-label="Position in folder"
       >{index + 1} / {images.length}</span
     >
     <button
@@ -124,15 +124,15 @@
           <span title={path}>{name}</span>
         </div>
         <div class="viewer-toolbar">
-          <span class="viewer-position" aria-label="Image position"
+          <span class="viewer-position" aria-label="Position in folder"
             >{index + 1} / {images.length}</span
           >
           <button
             type="button"
             class="viewer-icon"
             onclick={toggleGrid}
-            aria-label="Show image"
-            title="Show image (F3)"
+            aria-label="Show file"
+            title="Show file (F3)"
             ><Icon icon={icons['layout-grid']} width="18" height="18" /></button
           >
           {@render closeButton()}

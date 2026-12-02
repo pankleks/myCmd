@@ -2,13 +2,14 @@
 //!
 //! Only formats that the `image` crate decodes are handled here. The frontend
 //! shows HEIC, AVIF and SVG thumbnails from the regular preview instead.
+//! 3MF models reuse [`image_bytes_thumbnail`] for their embedded picture.
 use crate::error::{FsError, Result};
 use crate::filesystem::absolute;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader};
 use std::{
     fs,
-    io::{BufReader, Cursor},
+    io::{BufRead, BufReader, Cursor, Seek},
     path::Path,
 };
 
@@ -66,12 +67,23 @@ pub fn read_image_thumbnail(path: &Path, max_side: u32) -> Result<String> {
             "Images larger than 64 MiB cannot be shown as thumbnails",
         ));
     }
-    let side = max_side.clamp(MIN_THUMBNAIL_SIDE, MAX_THUMBNAIL_SIDE);
-
     let file = fs::File::open(&path).map_err(|e| FsError::io(e, &path))?;
     let reader = ImageReader::new(BufReader::new(file))
         .with_guessed_format()
         .map_err(|e| FsError::io(e, &path))?;
+    thumbnail(reader, max_side)
+}
+
+/// Like [`read_image_thumbnail`], for an image that is already in memory.
+pub fn image_bytes_thumbnail(bytes: &[u8], max_side: u32) -> Result<String> {
+    let reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| FsError::new("io_error", e.to_string()))?;
+    thumbnail(reader, max_side)
+}
+
+fn thumbnail<R: BufRead + Seek>(reader: ImageReader<R>, max_side: u32) -> Result<String> {
+    let side = max_side.clamp(MIN_THUMBNAIL_SIDE, MAX_THUMBNAIL_SIDE);
     if !matches!(
         reader.format(),
         Some(

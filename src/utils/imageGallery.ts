@@ -1,12 +1,12 @@
 import type { FileEntry } from '../filesystem/types';
-import { isImageFile } from './viewer';
+import { isGalleryFile } from './viewer';
 
 export type GalleryImage = Pick<
   FileEntry,
   'path' | 'name' | 'extension' | 'size' | 'modified'
 >;
 
-/** Images among panel rows, in the order the panel shows them. */
+/** Images and 3D models among panel rows, in the order the panel shows them. */
 export function galleryImages(
   rows: readonly (FileEntry & { parentEntry?: boolean })[],
 ): GalleryImage[] {
@@ -16,7 +16,7 @@ export function galleryImages(
         !row.parentEntry &&
         row.type !== 'directory' &&
         !row.directoryTarget &&
-        isImageFile(row.extension),
+        isGalleryFile(row.extension),
     )
     .map(({ path, name, extension, size, modified }) => ({
       path,

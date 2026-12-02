@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { isImageFile, isMarkdownFile, viewerLanguage } from './viewer';
+import {
+  isImageFile,
+  isMarkdownFile,
+  modelFormat,
+  viewerLanguage,
+} from './viewer';
 
 describe('viewerLanguage', () => {
   it('uses XML highlighting for XML and related document formats', () => {
@@ -75,6 +80,15 @@ describe('isMarkdownFile', () => {
     for (const extension of ['md', '.MD', 'markdown', 'mdown', 'mkd'])
       expect(isMarkdownFile(extension)).toBe(true);
     expect(isMarkdownFile('txt')).toBe(false);
+  });
+});
+
+describe('modelFormat', () => {
+  it('recognizes STL and 3MF models case-insensitively', () => {
+    expect(modelFormat('stl')).toBe('stl');
+    expect(modelFormat('.STL')).toBe('stl');
+    expect(modelFormat('3MF')).toBe('3mf');
+    expect(modelFormat('step')).toBeUndefined();
   });
 });
 

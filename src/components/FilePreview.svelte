@@ -3,12 +3,13 @@
   import { icons } from '../utils/uiIcons';
   import { onDestroy, onMount, tick, type Snippet } from 'svelte';
   import { api, errorMessage } from '../filesystem/api';
-  import { isImageFile, isMarkdownFile } from '../utils/viewer';
+  import { isImageFile, isMarkdownFile, modelFormat } from '../utils/viewer';
   import { loadImagePreview } from '../utils/imagePreview';
   import { formatJsonPreview } from '../utils/jsonPreview';
   import { highlightPreviewMatches } from '../utils/previewSearch';
   import DirectorySummary from './DirectorySummary.svelte';
   import PdfPreview from './PdfPreview.svelte';
+  import ModelPreview from './ModelPreview.svelte';
 
   let {
     path,
@@ -49,6 +50,8 @@
   let isMarkdown = $derived(isMarkdownFile(extension));
   let isImage = $derived(isImageFile(extension));
   let isPdf = $derived(extension.toLowerCase().replace(/^\./, '') === 'pdf');
+  let model = $derived(modelFormat(extension));
+  let isModel = $derived(!!model);
   let isJson = $derived(
     ['json', 'jsonc'].includes(extension.toLowerCase().replace(/^\./, '')),
   );
@@ -122,6 +125,7 @@
       event.isComposing ||
       isImage ||
       isPdf ||
+      isModel ||
       loading ||
       editorLoading ||
       error ||
@@ -149,7 +153,7 @@
 
   async function initialize() {
     try {
-      if (isPdf) return;
+      if (isPdf || isModel) return;
       if (isImage) {
         const dataUrl = await loadImagePreview(
           path,
@@ -271,11 +275,11 @@
     role="region"
     aria-label={`File preview of ${name}`}
   >
-    <div class="viewer-header" class:pdf-header={isPdf}>
+    <div class="viewer-header" class:pdf-header={isPdf || isModel}>
       <div class="viewer-heading">
         <h2>
           {title ??
-            ((isMarkdown && mode === 'preview') || isImage || isPdf
+            ((isMarkdown && mode === 'preview') || isImage || isPdf || isModel
               ? 'Preview'
               : 'View')}
         </h2>
@@ -300,7 +304,7 @@
             onclick={toggleMarkdownMode}
             >{mode === 'preview' ? 'Source' : 'Preview'}</button
           >{/if}
-        {#if !isImage && !isPdf && !error && !editorError}
+        {#if !isImage && !isPdf && !isModel && !error && !editorError}
           <button
             type="button"
             class="viewer-toggle"
@@ -378,6 +382,15 @@
           {name}
           {autofocus}
           fitWidth={pdfFitWidth}
+          onerror={(message) => (error = message)}
+          oncontrols={(controls) => (pdfControls = controls)}
+        />
+      {:else if model}
+        <ModelPreview
+          {path}
+          {name}
+          format={model}
+          {autofocus}
           onerror={(message) => (error = message)}
           oncontrols={(controls) => (pdfControls = controls)}
         />

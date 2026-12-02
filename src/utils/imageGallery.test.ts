@@ -23,19 +23,24 @@ function entry(name: string, extra: Partial<FileEntry> = {}) {
 }
 
 describe('galleryImages', () => {
-  it('keeps image files in panel order and skips folders, links to folders and other files', () => {
+  it('keeps images and 3D models in panel order and skips folders, links to folders and other files', () => {
     const rows = [
       { ...entry('..', { type: 'directory' }), parentEntry: true },
       entry('b.JPG'),
       entry('notes.txt'),
       entry('album.png', { type: 'directory', directoryTarget: true }),
       entry('link.png', { type: 'symlink', directoryTarget: true }),
+      entry('bracket.STL'),
       entry('photo.heic', { type: 'symlink' }),
+      entry('part.step'),
+      entry('plate.3mf'),
       entry('a.svg'),
     ];
     expect(galleryImages(rows).map((image) => image.name)).toEqual([
       'b.JPG',
+      'bracket.STL',
       'photo.heic',
+      'plate.3mf',
       'a.svg',
     ]);
     expect(galleryImages(rows)[0]).toEqual({

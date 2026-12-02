@@ -28,6 +28,9 @@ describe('panel providers', () => {
       [api.readTextPreview, 'read_text_preview'],
       [api.readImagePreview, 'read_image_preview'],
       [api.readPdfPreview, 'read_pdf_preview'],
+      [api.readStlPreview, 'read_stl_preview'],
+      [api.read3mfPreview, 'read_3mf_preview'],
+      [api.read3mfPicture, 'read_3mf_picture'],
     ] as const) {
       await read(path);
       expect(invoke).toHaveBeenLastCalledWith(command, {
@@ -43,6 +46,12 @@ describe('panel providers', () => {
     });
     await api.readImageThumbnail(path, 192);
     expect(invoke).toHaveBeenLastCalledWith('read_image_thumbnail', {
+      path: '/a # 日本語.svg',
+      connectionId: 'connection',
+      maxSide: 192,
+    });
+    await api.read3mfThumbnail(path, 192);
+    expect(invoke).toHaveBeenLastCalledWith('read_3mf_thumbnail', {
       path: '/a # 日本語.svg',
       connectionId: 'connection',
       maxSide: 192,

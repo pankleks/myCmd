@@ -10,6 +10,7 @@ use std::{
 
 pub const MAX_TEXT_PREVIEW_BYTES: u64 = 8 * 1024 * 1024;
 pub const MAX_PDF_PREVIEW_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_STL_PREVIEW_BYTES: u64 = 128 * 1024 * 1024;
 pub const MAX_IMAGE_PREVIEW_BYTES: u64 = 4 * 1024 * 1024;
 pub const MAX_IMAGE_PREVIEW_PIXELS: usize = 16_000_000;
 pub const MAX_IMAGE_PREVIEW_DIMENSION: usize = 16_384;
@@ -132,6 +133,29 @@ pub fn read_pdf_preview(path: &Path) -> Result<Vec<u8>> {
             "invalid_pdf",
             "This file is not a PDF document",
         ));
+    }
+    Ok(content)
+}
+
+pub fn read_stl_preview(path: &Path) -> Result<Vec<u8>> {
+    let path = absolute(path)?;
+    let metadata = fs::metadata(&path).map_err(|e| FsError::io(e, &path))?;
+    if !metadata.is_file() {
+        return Err(FsError::new("not_a_file", "Only files can be previewed"));
+    }
+    let content = read_bounded(&path, &metadata, MAX_STL_PREVIEW_BYTES, || {
+        FsError::new(
+            "file_too_large",
+            "STL models larger than 128 MiB cannot be previewed",
+        )
+    })?;
+    // Binary STL: 80-byte header, u32 triangle count, 50 bytes per triangle.
+    // Some binary files also start with "solid", so check the size first.
+    let binary = content.len() >= 84
+        && u32::from_le_bytes(content[80..84].try_into().unwrap()) as u64 * 50 + 84
+            == content.len() as u64;
+    if !binary && !content.trim_ascii_start().starts_with(b"solid") {
+        return Err(FsError::new("invalid_stl", "This file is not an STL model"));
     }
     Ok(content)
 }
@@ -1187,6 +1211,31 @@ mod tests {
             .set_len(MAX_PDF_PREVIEW_BYTES + 1)
             .unwrap();
         assert_eq!(read_pdf_preview(&path).unwrap_err().code, "file_too_large");
+    }
+
+    #[test]
+    fn stl_preview_accepts_ascii_and_binary_models_only() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("model.stl");
+        fs::write(&path, b"  solid cube\nendsolid cube\n").unwrap();
+        assert!(read_stl_preview(&path).is_ok());
+        let mut binary = vec![0u8; 80];
+        binary.extend_from_slice(&2u32.to_le_bytes());
+        binary.resize(84 + 2 * 50, 0);
+        fs::write(&path, &binary).unwrap();
+        assert_eq!(read_stl_preview(&path).unwrap(), binary);
+        binary.push(0);
+        fs::write(&path, &binary).unwrap();
+        assert_eq!(read_stl_preview(&path).unwrap_err().code, "invalid_stl");
+        assert_eq!(
+            read_stl_preview(temp.path()).unwrap_err().code,
+            "not_a_file"
+        );
+        fs::File::create(&path)
+            .unwrap()
+            .set_len(MAX_STL_PREVIEW_BYTES + 1)
+            .unwrap();
+        assert_eq!(read_stl_preview(&path).unwrap_err().code, "file_too_large");
     }
 
     #[test]

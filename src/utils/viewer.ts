@@ -26,6 +26,19 @@ export function isImageFile(extension: string): boolean {
   );
 }
 
+export type ModelFormat = 'stl' | '3mf';
+
+/** The 3D model format of a file, or undefined for other files. */
+export function modelFormat(extension: string): ModelFormat | undefined {
+  const normalized = extension.toLowerCase().replace(/^\./, '');
+  return normalized === 'stl' || normalized === '3mf' ? normalized : undefined;
+}
+
+/** Files the F3 viewer pages through and shows in the thumbnail grid. */
+export function isGalleryFile(extension: string): boolean {
+  return isImageFile(extension) || !!modelFormat(extension);
+}
+
 export function isHeicFile(extension: string): boolean {
   return ['heic', 'heif'].includes(extension.toLowerCase().replace(/^\./, ''));
 }

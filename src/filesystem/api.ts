@@ -80,6 +80,14 @@ export const api = {
     invoke<string>('read_text_preview', previewArgs(path)),
   readPdfPreview: (path: string) =>
     invoke<ArrayBuffer>('read_pdf_preview', previewArgs(path)),
+  readStlPreview: (path: string) =>
+    invoke<ArrayBuffer>('read_stl_preview', previewArgs(path)),
+  read3mfPreview: (path: string) =>
+    invoke<ArrayBuffer>('read_3mf_preview', previewArgs(path)),
+  read3mfPicture: (path: string) =>
+    invoke<string>('read_3mf_picture', previewArgs(path)),
+  read3mfThumbnail: (path: string, maxSide: number) =>
+    invoke<string>('read_3mf_thumbnail', { ...previewArgs(path), maxSide }),
   readImagePreview: (path: string) =>
     invoke<string>('read_image_preview', previewArgs(path)),
   readImageThumbnail: (path: string, maxSide: number) =>

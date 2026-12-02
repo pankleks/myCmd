@@ -78,7 +78,7 @@
   import { skippedLinksMessage } from './operations/skippedLinks';
   import { contextMenuItems } from './state/contextMenu';
   import { galleryImages, type GalleryImage } from './utils/imageGallery';
-  import { isImageFile } from './utils/viewer';
+  import { isGalleryFile } from './utils/viewer';
   let ready = $state(false);
   let rightAltDown = false;
   let previewMode = $state(false);
@@ -544,7 +544,7 @@
       };
       return;
     }
-    const images = isImageFile(entry.extension)
+    const images = isGalleryFile(entry.extension)
       ? galleryImages(rows(active))
       : [];
     const index = images.findIndex((image) => image.path === entry.path);

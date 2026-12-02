@@ -14,6 +14,7 @@ mod sftp;
 mod shell;
 mod system_actions;
 mod terminal;
+mod threemf;
 mod thumbnails;
 mod updates;
 mod watcher;
@@ -54,6 +55,10 @@ fn main() {
             archives::list_archive,
             commands::read_text_preview,
             commands::read_pdf_preview,
+            commands::read_stl_preview,
+            commands::read_3mf_preview,
+            commands::read_3mf_thumbnail,
+            commands::read_3mf_picture,
             commands::read_image_preview,
             commands::read_image_thumbnail,
             updates::check_for_update,

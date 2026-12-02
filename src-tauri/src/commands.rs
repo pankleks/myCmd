@@ -286,6 +286,81 @@ pub async fn read_pdf_preview(
     .await
 }
 #[tauri::command]
+pub async fn read_stl_preview(
+    path: String,
+    connection_id: Option<String>,
+    state: State<'_, std::sync::Arc<crate::sftp::Manager>>,
+) -> Result<tauri::ipc::Response> {
+    let manager = state.inner().clone();
+    blocking("io_error", move || {
+        with_preview_path(
+            &manager,
+            connection_id.as_deref(),
+            &path,
+            filesystem::MAX_STL_PREVIEW_BYTES,
+            filesystem::read_stl_preview,
+        )
+        .map(tauri::ipc::Response::new)
+    })
+    .await
+}
+#[tauri::command]
+pub async fn read_3mf_preview(
+    path: String,
+    connection_id: Option<String>,
+    state: State<'_, std::sync::Arc<crate::sftp::Manager>>,
+) -> Result<tauri::ipc::Response> {
+    let manager = state.inner().clone();
+    blocking("io_error", move || {
+        with_preview_path(
+            &manager,
+            connection_id.as_deref(),
+            &path,
+            crate::threemf::MAX_3MF_PREVIEW_BYTES,
+            crate::threemf::read_3mf_preview,
+        )
+        .map(tauri::ipc::Response::new)
+    })
+    .await
+}
+#[tauri::command]
+pub async fn read_3mf_thumbnail(
+    path: String,
+    max_side: u32,
+    connection_id: Option<String>,
+    state: State<'_, std::sync::Arc<crate::sftp::Manager>>,
+) -> Result<String> {
+    let manager = state.inner().clone();
+    blocking("io_error", move || {
+        with_preview_path(
+            &manager,
+            connection_id.as_deref(),
+            &path,
+            crate::threemf::MAX_3MF_PREVIEW_BYTES,
+            |path| crate::threemf::read_3mf_thumbnail(path, max_side),
+        )
+    })
+    .await
+}
+#[tauri::command]
+pub async fn read_3mf_picture(
+    path: String,
+    connection_id: Option<String>,
+    state: State<'_, std::sync::Arc<crate::sftp::Manager>>,
+) -> Result<String> {
+    let manager = state.inner().clone();
+    blocking("io_error", move || {
+        with_preview_path(
+            &manager,
+            connection_id.as_deref(),
+            &path,
+            crate::threemf::MAX_3MF_PREVIEW_BYTES,
+            crate::threemf::read_3mf_picture,
+        )
+    })
+    .await
+}
+#[tauri::command]
 pub async fn read_image_preview(
     path: String,
     connection_id: Option<String>,

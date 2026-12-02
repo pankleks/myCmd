@@ -1,6 +1,8 @@
 import { api } from '../filesystem/api';
 import type { GalleryImage } from './imageGallery';
 import { hasNativeThumbnail, loadImagePreview } from './imagePreview';
+import { modelThumbnail } from './modelThumbnail';
+import { modelFormat } from './viewer';
 
 /** Pixel size of the longer side; covers grid tiles on 2x displays. */
 export const THUMBNAIL_SIDE = 320;
@@ -74,7 +76,7 @@ async function fullPreview(image: GalleryImage, signal: AbortSignal) {
 /**
  * Loads a small image for the grid as a data URL, cached until the file
  * changes. The backend scales common formats; HEIC and AVIF are decoded in
- * full once and scaled here.
+ * full once and scaled here; 3D models are drawn with WebGL (see modelThumbnail).
  */
 export async function loadThumbnail(
   image: GalleryImage,
@@ -91,9 +93,12 @@ export async function loadThumbnail(
   await acquire(signal);
   try {
     signal.throwIfAborted();
-    const url = hasNativeThumbnail(image.extension)
-      ? await api.readImageThumbnail(image.path, THUMBNAIL_SIDE)
-      : await fullPreview(image, signal);
+    const format = modelFormat(image.extension);
+    const url = format
+      ? await modelThumbnail(image.path, format, THUMBNAIL_SIDE, signal)
+      : hasNativeThumbnail(image.extension)
+        ? await api.readImageThumbnail(image.path, THUMBNAIL_SIDE)
+        : await fullPreview(image, signal);
     cache.set(key, url);
     if (cache.size > MAX_CACHED) cache.delete(cache.keys().next().value!);
     return url;

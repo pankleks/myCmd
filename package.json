@@ -30,12 +30,14 @@
     "mermaid": "^12.2.0",
     "monaco-editor": "^0.57.0",
     "pdfjs-dist": "^6.4.299",
-    "svelte": "^5.0.0"
+    "svelte": "^5.0.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@iconify-json/lucide": "^1.2.137",
     "@sveltejs/vite-plugin-svelte": "^5.0.0",
     "@tauri-apps/cli": "^2.0.0",
+    "@types/three": "^0.187.0",
     "@vitest/coverage-v8": "^5.0.5",
     "jsdom": "^26.1.0",
     "prettier": "^3.9.9",

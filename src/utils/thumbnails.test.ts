@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   image: vi.fn(),
   text: vi.fn(),
   heic: vi.fn(),
+  model: vi.fn(),
 }));
 vi.mock('../filesystem/api', () => ({
   api: {
@@ -15,6 +16,7 @@ vi.mock('../filesystem/api', () => ({
   },
 }));
 vi.mock('./heicPreview', () => ({ heicPreview: mocks.heic }));
+vi.mock('./modelThumbnail', () => ({ modelThumbnail: mocks.model }));
 
 function image(name: string, modified = 1) {
   return {
@@ -113,6 +115,22 @@ describe('loadThumbnail', () => {
       vi.unstubAllGlobals();
       revoke.mockRestore();
     }
+  });
+
+  it('hands 3D models to the model renderer and caches them', async () => {
+    mocks.model.mockResolvedValue('data:image/png;base64,model');
+    const signal = new AbortController().signal;
+    for (let pass = 0; pass < 2; pass++) {
+      await expect(loadThumbnail(image('part.STL'), signal)).resolves.toBe(
+        'data:image/png;base64,model',
+      );
+      await loadThumbnail(image('plate.3mf'), signal);
+    }
+    expect(mocks.model.mock.calls).toEqual([
+      ['/photos/part.STL', 'stl', THUMBNAIL_SIDE, signal],
+      ['/photos/plate.3mf', '3mf', THUMBNAIL_SIDE, signal],
+    ]);
+    expect(mocks.thumbnail).not.toHaveBeenCalled();
   });
 
   it('runs at most three loads at once and drops aborted waiting loads', async () => {

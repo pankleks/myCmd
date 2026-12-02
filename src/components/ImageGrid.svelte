@@ -99,7 +99,7 @@
 <div
   class="image-grid"
   role="listbox"
-  aria-label="Images in folder"
+  aria-label="Images and 3D models in folder"
   tabindex="0"
   aria-activedescendant={images[index] ? `image-tile-${index}` : undefined}
   bind:this={grid}

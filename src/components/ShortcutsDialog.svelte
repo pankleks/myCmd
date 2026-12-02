@@ -12,7 +12,10 @@
       'Search the file; Enter / Shift+Enter: next / previous',
     ],
     ['↑ / ↓ in image view', 'Previous / next image in the folder'],
-    ['F3 in image view', 'Switch between the image and a thumbnail grid'],
+    [
+      'F3 in image or 3D model view',
+      'Switch between the file and a thumbnail grid',
+    ],
     ['Shift+F3', 'Toggle preview pane'],
     ['F4', 'Edit file in configured or system default application'],
     ['Shift+F4', 'Create a new file and edit it'],
