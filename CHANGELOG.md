@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Music modules
+
+- F3 plays tracker modules (MOD, S3M, XM, IT) with libopenmpt: Play/Pause, position slider and volume, with the current order, pattern and row. Music starts at once in F3; the preview pane (Shift+F3) waits for Play.
+- Animated level meters show each channel while the music plays.
+- The viewer shows the song title, format, tracker, length, channels and patterns, the song message, and the instrument and sample names, where authors often write their greetings.
+- Modules with several subsongs, common in demo music such as Second Reality's S3M files, play all of them one after another instead of only the first, which is often a short jingle.
+- Text files with these extensions, such as Go's `go.mod`, still open as text.
+
 ## [0.2.22] - 2026-12-02
 
 ### 3D models in F3

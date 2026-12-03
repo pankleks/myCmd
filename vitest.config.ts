@@ -2,7 +2,17 @@ import { defineConfig } from 'vitest/config';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
 export default defineConfig({
-  resolve: { conditions: ['browser'] },
+  resolve: {
+    conditions: ['browser'],
+    // public/openmpt/processor.js imports the copy that
+    // scripts/prepare-public.mjs makes; tests use the package itself.
+    alias: [
+      {
+        find: /^\.\/libopenmpt\.worklet\.js$/,
+        replacement: 'chiptune3/libopenmpt.worklet.js',
+      },
+    ],
+  },
   plugins: [svelte()],
   test: {
     environment: 'node',

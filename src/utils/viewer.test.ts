@@ -3,6 +3,7 @@ import {
   isImageFile,
   isMarkdownFile,
   modelFormat,
+  moduleFormat,
   viewerLanguage,
 } from './viewer';
 
@@ -89,6 +90,16 @@ describe('modelFormat', () => {
     expect(modelFormat('.STL')).toBe('stl');
     expect(modelFormat('3MF')).toBe('3mf');
     expect(modelFormat('step')).toBeUndefined();
+  });
+});
+
+describe('moduleFormat', () => {
+  it('recognizes tracker modules case-insensitively', () => {
+    expect(moduleFormat('mod')).toBe('mod');
+    expect(moduleFormat('.S3M')).toBe('s3m');
+    expect(moduleFormat('XM')).toBe('xm');
+    expect(moduleFormat('it')).toBe('it');
+    expect(moduleFormat('mp3')).toBeUndefined();
   });
 });
 

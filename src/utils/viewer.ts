@@ -34,6 +34,19 @@ export function modelFormat(extension: string): ModelFormat | undefined {
   return normalized === 'stl' || normalized === '3mf' ? normalized : undefined;
 }
 
+export type ModuleFormat = 'mod' | 's3m' | 'xm' | 'it';
+
+/**
+ * The tracker module format a file probably has, or undefined for other
+ * files. The backend checks the content: `go.mod` is text, not music.
+ */
+export function moduleFormat(extension: string): ModuleFormat | undefined {
+  const normalized = extension.toLowerCase().replace(/^\./, '');
+  return ['mod', 's3m', 'xm', 'it'].includes(normalized)
+    ? (normalized as ModuleFormat)
+    : undefined;
+}
+
 /** Files the F3 viewer pages through and shows in the thumbnail grid. */
 export function isGalleryFile(extension: string): boolean {
   return isImageFile(extension) || !!modelFormat(extension);

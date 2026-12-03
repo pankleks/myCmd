@@ -29,6 +29,7 @@ describe('panel providers', () => {
       [api.readImagePreview, 'read_image_preview'],
       [api.readPdfPreview, 'read_pdf_preview'],
       [api.readStlPreview, 'read_stl_preview'],
+      [api.readModulePreview, 'read_module_preview'],
       [api.read3mfPreview, 'read_3mf_preview'],
       [api.read3mfPicture, 'read_3mf_picture'],
     ] as const) {

@@ -3,13 +3,19 @@
   import { icons } from '../utils/uiIcons';
   import { onDestroy, onMount, tick, type Snippet } from 'svelte';
   import { api, errorMessage } from '../filesystem/api';
-  import { isImageFile, isMarkdownFile, modelFormat } from '../utils/viewer';
+  import {
+    isImageFile,
+    isMarkdownFile,
+    modelFormat,
+    moduleFormat,
+  } from '../utils/viewer';
   import { loadImagePreview } from '../utils/imagePreview';
   import { formatJsonPreview } from '../utils/jsonPreview';
   import { highlightPreviewMatches } from '../utils/previewSearch';
   import DirectorySummary from './DirectorySummary.svelte';
   import PdfPreview from './PdfPreview.svelte';
   import ModelPreview from './ModelPreview.svelte';
+  import ModulePreview from './ModulePreview.svelte';
 
   let {
     path,
@@ -17,6 +23,7 @@
     extension,
     isDirectory = false,
     autofocus = false,
+    autoplay = false,
     pdfFitWidth = false,
     title,
     onopened,
@@ -27,6 +34,8 @@
     extension: string;
     isDirectory?: boolean;
     autofocus?: boolean;
+    /** Start playing music files (tracker modules) at once. */
+    autoplay?: boolean;
     pdfFitWidth?: boolean;
     title?: string;
     onopened?: () => void;
@@ -52,6 +61,10 @@
   let isPdf = $derived(extension.toLowerCase().replace(/^\./, '') === 'pdf');
   let model = $derived(modelFormat(extension));
   let isModel = $derived(!!model);
+  /** Set when a .mod file turns out to be text, such as Go's go.mod. */
+  let notModule = $state(false);
+  let isModule = $derived(!!moduleFormat(extension) && !notModule);
+  let moduleData = $state.raw<ArrayBuffer>();
   let isJson = $derived(
     ['json', 'jsonc'].includes(extension.toLowerCase().replace(/^\./, '')),
   );
@@ -126,6 +139,7 @@
       isImage ||
       isPdf ||
       isModel ||
+      isModule ||
       loading ||
       editorLoading ||
       error ||
@@ -154,6 +168,19 @@
   async function initialize() {
     try {
       if (isPdf || isModel) return;
+      if (isModule) {
+        try {
+          const data = await api.readModulePreview(path);
+          if (!disposed) moduleData = data;
+          return;
+        } catch (cause) {
+          if ((cause as { code?: string })?.code !== 'not_a_module')
+            throw cause;
+          notModule = true;
+          // Render the text editor container before showing the text.
+          await tick();
+        }
+      }
       if (isImage) {
         const dataUrl = await loadImagePreview(
           path,
@@ -279,7 +306,11 @@
       <div class="viewer-heading">
         <h2>
           {title ??
-            ((isMarkdown && mode === 'preview') || isImage || isPdf || isModel
+            ((isMarkdown && mode === 'preview') ||
+            isImage ||
+            isPdf ||
+            isModel ||
+            isModule
               ? 'Preview'
               : 'View')}
         </h2>
@@ -304,7 +335,7 @@
             onclick={toggleMarkdownMode}
             >{mode === 'preview' ? 'Source' : 'Preview'}</button
           >{/if}
-        {#if !isImage && !isPdf && !isModel && !error && !editorError}
+        {#if !isImage && !isPdf && !isModel && !isModule && !error && !editorError}
           <button
             type="button"
             class="viewer-toggle"
@@ -394,6 +425,16 @@
           onerror={(message) => (error = message)}
           oncontrols={(controls) => (pdfControls = controls)}
         />
+      {:else if isModule}
+        {#if moduleData}
+          <ModulePreview
+            {name}
+            data={moduleData}
+            {autoplay}
+            {autofocus}
+            onerror={(message) => (error = message)}
+          />
+        {/if}
       {:else if isMarkdown && mode === 'preview'}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex (scrollable preview needs keyboard focus) -->
         <article

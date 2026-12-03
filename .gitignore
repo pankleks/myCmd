@@ -6,3 +6,4 @@ coverage/
 test-results/
 release-assets/
 public/pdfjs/
+public/openmpt/libopenmpt.worklet.js

@@ -11,6 +11,7 @@ use std::{
 pub const MAX_TEXT_PREVIEW_BYTES: u64 = 8 * 1024 * 1024;
 pub const MAX_PDF_PREVIEW_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_STL_PREVIEW_BYTES: u64 = 128 * 1024 * 1024;
+pub const MAX_MODULE_PREVIEW_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_IMAGE_PREVIEW_BYTES: u64 = 4 * 1024 * 1024;
 pub const MAX_IMAGE_PREVIEW_PIXELS: usize = 16_000_000;
 pub const MAX_IMAGE_PREVIEW_DIMENSION: usize = 16_384;
@@ -158,6 +159,69 @@ pub fn read_stl_preview(path: &Path) -> Result<Vec<u8>> {
         return Err(FsError::new("invalid_stl", "This file is not an STL model"));
     }
     Ok(content)
+}
+
+/// A MOD, S3M, XM or IT tracker module. Fails with `not_a_module` for other
+/// files with these extensions (for example Go's `go.mod`), so the viewer can
+/// show them as text.
+pub fn read_module_preview(path: &Path) -> Result<Vec<u8>> {
+    let path = absolute(path)?;
+    let metadata = fs::metadata(&path).map_err(|e| FsError::io(e, &path))?;
+    if !metadata.is_file() {
+        return Err(FsError::new("not_a_file", "Only files can be previewed"));
+    }
+    let content = read_bounded(&path, &metadata, MAX_MODULE_PREVIEW_BYTES, || {
+        FsError::new(
+            "file_too_large",
+            "Tracker modules larger than 64 MiB cannot be played",
+        )
+    })?;
+    let old_mod = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("mod"))
+        && is_soundtracker_module(&content);
+    if !old_mod && !has_module_signature(&content) {
+        return Err(FsError::new(
+            "not_a_module",
+            "This file is not a tracker module",
+        ));
+    }
+    Ok(content)
+}
+
+fn has_module_signature(content: &[u8]) -> bool {
+    if content.starts_with(b"Extended Module: ") || content.starts_with(b"IMPM") {
+        return true;
+    }
+    if content.get(44..48) == Some(b"SCRM") {
+        return true;
+    }
+    // 31-sample MOD: the tag after the order table names the tracker or
+    // the channel count ("M.K.", "8CHN", "16CH", ...).
+    let Some(tag) = content.get(1080..1084) else {
+        return false;
+    };
+    const TAGS: [&[u8; 4]; 15] = [
+        b"M.K.", b"M!K!", b"M&K!", b"N.T.", b"FLT4", b"FLT8", b"EXO4", b"EXO8", b"CD81", b"CD61",
+        b"OKTA", b"OCTA", b"FEST", b"LARD", b"NSMS",
+    ];
+    let digit = |b: u8| b.is_ascii_digit();
+    TAGS.iter().any(|known| tag == *known)
+        || (digit(tag[0]) && &tag[1..] == b"CHN")
+        || (digit(tag[0]) && digit(tag[1]) && (&tag[2..] == b"CH" || &tag[2..] == b"CN"))
+        || (&tag[..3] == b"TDZ" && digit(tag[3]))
+}
+
+/// The first Soundtracker modules have 15 samples and no tag, so check that
+/// the header is plausible: sample volumes up to 64, a song length of 1 to
+/// 128 and pattern numbers below 128. Text files have no zero bytes.
+fn is_soundtracker_module(content: &[u8]) -> bool {
+    const HEADER: usize = 20 + 15 * 30 + 2 + 128;
+    content.len() > HEADER
+        && content.contains(&0)
+        && (0..15).all(|sample| content[20 + sample * 30 + 25] <= 64)
+        && (1..=128).contains(&content[470])
+        && content[472..HEADER].iter().all(|&pattern| pattern < 128)
 }
 
 /// Reads at most `limit` bytes, failing with `too_large` also when the file
@@ -1236,6 +1300,63 @@ mod tests {
             .set_len(MAX_STL_PREVIEW_BYTES + 1)
             .unwrap();
         assert_eq!(read_stl_preview(&path).unwrap_err().code, "file_too_large");
+    }
+
+    #[test]
+    fn module_preview_accepts_tracker_modules_only() {
+        let temp = tempfile::tempdir().unwrap();
+        let write = |name: &str, content: &[u8]| {
+            let path = temp.path().join(name);
+            fs::write(&path, content).unwrap();
+            path
+        };
+        let tagged = |offset: usize, tag: &[u8]| {
+            let mut content = vec![0u8; 2048];
+            content[offset..offset + tag.len()].copy_from_slice(tag);
+            content
+        };
+        for (name, content) in [
+            ("song.xm", b"Extended Module: song".to_vec()),
+            ("song.it", b"IMPMsong".to_vec()),
+            ("song.s3m", tagged(44, b"SCRM")),
+            ("song.mod", tagged(1080, b"M.K.")),
+            ("song.mod", tagged(1080, b"6CHN")),
+            ("song.mod", tagged(1080, b"16CH")),
+            // A module with the wrong extension still plays.
+            ("song.s3m", tagged(1080, b"M.K.")),
+        ] {
+            let path = write(name, &content);
+            assert_eq!(read_module_preview(&path).unwrap(), content, "{name}");
+        }
+
+        let mut soundtracker = vec![0u8; 2048];
+        soundtracker[470] = 1;
+        let path = write("old.mod", &soundtracker);
+        assert!(read_module_preview(&path).is_ok());
+        // Only .mod files may be untagged Soundtracker modules.
+        let path = write("old.xm", &soundtracker);
+        assert_eq!(read_module_preview(&path).unwrap_err().code, "not_a_module");
+        soundtracker[470] = 0;
+        let path = write("old.mod", &soundtracker);
+        assert_eq!(read_module_preview(&path).unwrap_err().code, "not_a_module");
+
+        let go_mod = "module example.com/app\n\ngo 1.24\n".repeat(40);
+        let path = write("go.mod", go_mod.as_bytes());
+        assert_eq!(read_module_preview(&path).unwrap_err().code, "not_a_module");
+        let path = write("short.s3m", b"SCRM");
+        assert_eq!(read_module_preview(&path).unwrap_err().code, "not_a_module");
+        assert_eq!(
+            read_module_preview(temp.path()).unwrap_err().code,
+            "not_a_file"
+        );
+        fs::File::create(&path)
+            .unwrap()
+            .set_len(MAX_MODULE_PREVIEW_BYTES + 1)
+            .unwrap();
+        assert_eq!(
+            read_module_preview(&path).unwrap_err().code,
+            "file_too_large"
+        );
     }
 
     #[test]

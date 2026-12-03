@@ -15,4 +15,7 @@ export const icons = {
   x: { ...lucide.x, width: 24, height: 24 },
   'layout-grid': { ...lucide['layout-grid'], width: 24, height: 24 },
   'image-off': { ...lucide['image-off'], width: 24, height: 24 },
+  play: { ...lucide.play, width: 24, height: 24 },
+  pause: { ...lucide.pause, width: 24, height: 24 },
+  'volume-2': { ...lucide['volume-2'], width: 24, height: 24 },
 };

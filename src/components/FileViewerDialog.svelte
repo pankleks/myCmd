@@ -153,6 +153,7 @@
         {extension}
         {isDirectory}
         autofocus
+        autoplay
         onopened={onclose}
         {headerActions}
       />

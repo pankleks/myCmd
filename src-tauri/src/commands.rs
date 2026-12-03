@@ -305,6 +305,25 @@ pub async fn read_stl_preview(
     .await
 }
 #[tauri::command]
+pub async fn read_module_preview(
+    path: String,
+    connection_id: Option<String>,
+    state: State<'_, std::sync::Arc<crate::sftp::Manager>>,
+) -> Result<tauri::ipc::Response> {
+    let manager = state.inner().clone();
+    blocking("io_error", move || {
+        with_preview_path(
+            &manager,
+            connection_id.as_deref(),
+            &path,
+            filesystem::MAX_MODULE_PREVIEW_BYTES,
+            filesystem::read_module_preview,
+        )
+        .map(tauri::ipc::Response::new)
+    })
+    .await
+}
+#[tauri::command]
 pub async fn read_3mf_preview(
     path: String,
     connection_id: Option<String>,

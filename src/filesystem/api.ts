@@ -82,6 +82,8 @@ export const api = {
     invoke<ArrayBuffer>('read_pdf_preview', previewArgs(path)),
   readStlPreview: (path: string) =>
     invoke<ArrayBuffer>('read_stl_preview', previewArgs(path)),
+  readModulePreview: (path: string) =>
+    invoke<ArrayBuffer>('read_module_preview', previewArgs(path)),
   read3mfPreview: (path: string) =>
     invoke<ArrayBuffer>('read_3mf_preview', previewArgs(path)),
   read3mfPicture: (path: string) =>

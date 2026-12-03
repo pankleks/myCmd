@@ -7,8 +7,8 @@
     "node": "^22.13.0 || ^24.0.0 || >=26.0.0"
   },
   "scripts": {
-    "dev": "node scripts/prepare-pdf.mjs && vite",
-    "build": "node scripts/prepare-pdf.mjs && npm run check && vite build",
+    "dev": "node scripts/prepare-public.mjs && vite",
+    "build": "node scripts/prepare-public.mjs && npm run check && vite build",
     "generate:file-icons": "node scripts/generate-file-icons.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test:desktop": "node scripts/smoke-desktop.mjs",
@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",
+    "chiptune3": "^0.8.10",
     "dompurify": "^3.4.17",
     "jsonc-parser": "^3.3.1",
     "libheif-js": "^1.23.5",
