@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.23] - 2026-12-03
 
 ### Music modules
 
