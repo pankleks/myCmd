@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.24] - 2026-12-10
 
 ### Videos in F3
 
