@@ -8,6 +8,7 @@ mod config;
 mod drag;
 mod error;
 mod filesystem;
+mod media;
 mod operations;
 mod properties;
 mod search;
@@ -31,6 +32,22 @@ fn main() {
                 .on_navigation(|_, url| is_app_url(url))
                 .build(),
         )
+        .register_asynchronous_uri_scheme_protocol("media", |context, request, responder| {
+            use tauri::Manager;
+            let app = context.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let range = request
+                    .headers()
+                    .get(tauri::http::header::RANGE)
+                    .and_then(|range| range.to_str().ok());
+                responder.respond(media::respond(
+                    &app.state::<media::MediaFiles>(),
+                    request.uri().path(),
+                    range,
+                ));
+            });
+        })
+        .manage(media::MediaFiles::default())
         .manage(clipboard::FileClipboard::default())
         .manage(operations::Manager::default())
         .manage(shell::ShellManager::default())
@@ -51,6 +68,7 @@ fn main() {
             system_actions::show_system_actions,
             clipboard_commands::copy_text_to_clipboard,
             drag::start_file_drag,
+            media::open_media,
             search::search_files,
             search::cancel_search,
             commands::count_delete_entries,

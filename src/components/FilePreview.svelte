@@ -6,6 +6,7 @@
   import {
     isImageFile,
     isMarkdownFile,
+    isVideoFile,
     modelFormat,
     moduleFormat,
   } from '../utils/viewer';
@@ -16,6 +17,7 @@
   import PdfPreview from './PdfPreview.svelte';
   import ModelPreview from './ModelPreview.svelte';
   import ModulePreview from './ModulePreview.svelte';
+  import VideoPreview from './VideoPreview.svelte';
 
   let {
     path,
@@ -34,7 +36,7 @@
     extension: string;
     isDirectory?: boolean;
     autofocus?: boolean;
-    /** Start playing music files (tracker modules) at once. */
+    /** Start playing music (tracker modules) and video files at once. */
     autoplay?: boolean;
     pdfFitWidth?: boolean;
     title?: string;
@@ -61,6 +63,7 @@
   let isPdf = $derived(extension.toLowerCase().replace(/^\./, '') === 'pdf');
   let model = $derived(modelFormat(extension));
   let isModel = $derived(!!model);
+  let isVideo = $derived(isVideoFile(extension));
   /** Set when a .mod file turns out to be text, such as Go's go.mod. */
   let notModule = $state(false);
   let isModule = $derived(!!moduleFormat(extension) && !notModule);
@@ -140,6 +143,7 @@
       isPdf ||
       isModel ||
       isModule ||
+      isVideo ||
       loading ||
       editorLoading ||
       error ||
@@ -167,7 +171,7 @@
 
   async function initialize() {
     try {
-      if (isPdf || isModel) return;
+      if (isPdf || isModel || isVideo) return;
       if (isModule) {
         try {
           const data = await api.readModulePreview(path);
@@ -310,7 +314,8 @@
             isImage ||
             isPdf ||
             isModel ||
-            isModule
+            isModule ||
+            isVideo
               ? 'Preview'
               : 'View')}
         </h2>
@@ -335,7 +340,7 @@
             onclick={toggleMarkdownMode}
             >{mode === 'preview' ? 'Source' : 'Preview'}</button
           >{/if}
-        {#if !isImage && !isPdf && !isModel && !isModule && !error && !editorError}
+        {#if !isImage && !isPdf && !isModel && !isModule && !isVideo && !error && !editorError}
           <button
             type="button"
             class="viewer-toggle"
@@ -435,6 +440,14 @@
             onerror={(message) => (error = message)}
           />
         {/if}
+      {:else if isVideo}
+        <VideoPreview
+          {path}
+          {name}
+          {autoplay}
+          {autofocus}
+          onerror={(message) => (error = message)}
+        />
       {:else if isMarkdown && mode === 'preview'}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex (scrollable preview needs keyboard focus) -->
         <article

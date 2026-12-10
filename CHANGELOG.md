@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Videos in F3
+
+- F3 and the preview pane (Shift+F3) play local video files (MP4, M4V, MOV, WebM, MKV, OGV, AVI, MPEG, 3GP, WMV) with the system's video support, so which formats and codecs play depends on the platform; on Linux they need the matching GStreamer plugins. A video that cannot be played offers Open in default app.
+- Seeking streams from the file without reading it whole. Space plays or pauses, Left/Right jump 5 seconds and M mutes. F3 starts playing at once; the preview pane waits for Play.
+- Videos on SFTP connections are not played.
+
 ### Drag files to other apps
 
 - Drag files and folders from a panel into other apps, such as file managers, editors, browsers and mail, the same way as from the system file manager. Dragging a selected item takes the whole selection; dragging an unselected item takes only that item, and the selection stays as it was.

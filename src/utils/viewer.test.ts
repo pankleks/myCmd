@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   isImageFile,
   isMarkdownFile,
+  isVideoFile,
   modelFormat,
   moduleFormat,
   viewerLanguage,
@@ -120,4 +121,11 @@ describe('isImageFile', () => {
     expect(isImageFile('svg')).toBe(true);
     expect(isImageFile('txt')).toBe(false);
   });
+});
+
+it('recognizes video files but not TypeScript', () => {
+  for (const extension of ['mp4', '.MOV', 'webm', 'mkv', 'm4v'])
+    expect(isVideoFile(extension)).toBe(true);
+  for (const extension of ['ts', 'mp3', 'txt'])
+    expect(isVideoFile(extension)).toBe(false);
 });

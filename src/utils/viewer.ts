@@ -47,6 +47,27 @@ export function moduleFormat(extension: string): ModuleFormat | undefined {
     : undefined;
 }
 
+/**
+ * Video files the viewer plays with the system's media support. Which
+ * formats and codecs actually play depends on the platform. `.ts` is
+ * TypeScript, not MPEG transport streams.
+ */
+export function isVideoFile(extension: string): boolean {
+  return [
+    'mp4',
+    'm4v',
+    'mov',
+    'webm',
+    'mkv',
+    'ogv',
+    'avi',
+    'mpg',
+    'mpeg',
+    '3gp',
+    'wmv',
+  ].includes(extension.toLowerCase().replace(/^\./, ''));
+}
+
 /** Files the F3 viewer pages through and shows in the thumbnail grid. */
 export function isGalleryFile(extension: string): boolean {
   return isImageFile(extension) || !!modelFormat(extension);
