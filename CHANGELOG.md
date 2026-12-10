@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixes
+
+- Videos play on Linux. In 0.2.24 every video showed "This video format or codec cannot be played here", because the Linux video player (GStreamer) cannot read the app's own address scheme. Videos are now streamed from a server on 127.0.0.1 that serves only files opened in the viewer, each under a random address.
+
 ## [0.2.24] - 2026-12-10
 
 ### Videos in F3

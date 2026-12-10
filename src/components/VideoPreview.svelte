@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { convertFileSrc } from '@tauri-apps/api/core';
   import { api, errorMessage } from '../filesystem/api';
   import { isLocalPath } from '../filesystem/providers';
 
@@ -27,9 +26,9 @@
       if (!isLocalPath(path))
         return onerror('Videos can only be played from local folders.');
       try {
-        const token = await api.openMedia(path);
+        const url = await api.openMedia(path);
         if (disposed) return;
-        src = convertFileSrc(token, 'media');
+        src = url;
         await tick();
         if (!disposed && autofocus) video?.focus({ preventScroll: true });
       } catch (cause) {

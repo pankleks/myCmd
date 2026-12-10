@@ -32,22 +32,7 @@ fn main() {
                 .on_navigation(|_, url| is_app_url(url))
                 .build(),
         )
-        .register_asynchronous_uri_scheme_protocol("media", |context, request, responder| {
-            use tauri::Manager;
-            let app = context.app_handle().clone();
-            tauri::async_runtime::spawn_blocking(move || {
-                let range = request
-                    .headers()
-                    .get(tauri::http::header::RANGE)
-                    .and_then(|range| range.to_str().ok());
-                responder.respond(media::respond(
-                    &app.state::<media::MediaFiles>(),
-                    request.uri().path(),
-                    range,
-                ));
-            });
-        })
-        .manage(media::MediaFiles::default())
+        .manage(std::sync::Arc::new(media::MediaServer::default()))
         .manage(clipboard::FileClipboard::default())
         .manage(operations::Manager::default())
         .manage(shell::ShellManager::default())

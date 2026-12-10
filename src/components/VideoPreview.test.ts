@@ -4,10 +4,6 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 import VideoPreview from './VideoPreview.svelte';
 import { api } from '../filesystem/api';
 
-vi.mock('@tauri-apps/api/core', () => ({
-  convertFileSrc: (token: string, protocol: string) =>
-    `${protocol}://localhost/${token}`,
-}));
 vi.mock('../filesystem/api', () => ({
   api: { openMedia: vi.fn() },
   errorMessage: (cause: unknown) => String(cause),
@@ -47,16 +43,16 @@ async function show(path: string) {
   return target.querySelector('video');
 }
 
-it('streams an opened local file through the media protocol', async () => {
-  vi.mocked(api.openMedia).mockResolvedValue('token1');
+it('streams an opened local file from the media server', async () => {
+  vi.mocked(api.openMedia).mockResolvedValue('http://127.0.0.1:4000/token1');
   const video = await show('/videos/clip.mp4');
   expect(api.openMedia).toHaveBeenCalledWith('/videos/clip.mp4');
-  expect(video?.getAttribute('src')).toBe('media://localhost/token1');
+  expect(video?.getAttribute('src')).toBe('http://127.0.0.1:4000/token1');
   expect(onerror).not.toHaveBeenCalled();
 });
 
 it('explains formats the platform cannot play', async () => {
-  vi.mocked(api.openMedia).mockResolvedValue('token1');
+  vi.mocked(api.openMedia).mockResolvedValue('http://127.0.0.1:4000/token1');
   const video = (await show('/videos/clip.mkv'))!;
   Object.defineProperty(video, 'error', { value: { code: 4, message: '' } });
   video.dispatchEvent(new Event('error'));
