@@ -1229,6 +1229,7 @@
       roots={commander.roots}
       oncontext={showContextMenu}
       onconnections={requestConnections}
+      ondragerror={(cause) => showError(errorMessage(cause), 'Drag failed')}
       hidden={previewMode && previewSide === 'left'}
     />
     {#if previewMode && previewSide === 'left'}{@render previewPane()}{/if}
@@ -1238,6 +1239,7 @@
       roots={commander.roots}
       oncontext={showContextMenu}
       onconnections={requestConnections}
+      ondragerror={(cause) => showError(errorMessage(cause), 'Drag failed')}
       hidden={previewMode && previewSide === 'right'}
     />
     {#if previewMode && previewSide === 'right'}{@render previewPane()}{/if}

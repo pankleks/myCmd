@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Drag files to other apps
+
+- Drag files and folders from a panel into other apps, such as file managers, editors, browsers and mail, the same way as from the system file manager. Dragging a selected item takes the whole selection; dragging an unselected item takes only that item, and the selection stays as it was.
+- Other apps receive the files as copies. Only local items can be dragged, not items on SFTP connections or inside archives.
+
 ## [0.2.23] - 2026-12-03
 
 ### Music modules

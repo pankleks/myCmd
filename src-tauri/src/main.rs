@@ -5,6 +5,7 @@ mod clipboard;
 mod clipboard_commands;
 mod commands;
 mod config;
+mod drag;
 mod error;
 mod filesystem;
 mod operations;
@@ -49,6 +50,7 @@ fn main() {
             properties::set_file_permissions,
             system_actions::show_system_actions,
             clipboard_commands::copy_text_to_clipboard,
+            drag::start_file_drag,
             search::search_files,
             search::cancel_search,
             commands::count_delete_entries,

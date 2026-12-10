@@ -13,6 +13,7 @@
     toggle,
     open,
     sort,
+    sources,
     dirSizing,
     type Side,
   } from '../state/commander.svelte';
@@ -22,10 +23,11 @@
     locationLabel,
     searchSession,
     parseLocation,
+    isLocalPath,
   } from '../filesystem/providers';
   import { resizeColumn } from '../utils/resizeColumns';
   import { preferences } from '../state/preferences.svelte';
-  import { errorMessage } from '../filesystem/api';
+  import { api, errorMessage } from '../filesystem/api';
   let {
     panel = $bindable(),
     side,
@@ -33,6 +35,7 @@
     hidden = false,
     oncontext,
     onconnections,
+    ondragerror,
   }: {
     panel: PanelState;
     side: Side;
@@ -40,6 +43,7 @@
     hidden?: boolean;
     oncontext?: (side: Side, x: number, y: number, item: boolean) => void;
     onconnections?: (side: Side, target?: string) => void;
+    ondragerror?: (error: unknown) => void;
   } = $props();
   let scroller: HTMLDivElement;
   let header: HTMLDivElement;
@@ -105,7 +109,39 @@
         scroller.scrollTop = y + rowHeight - height;
     }
   });
+  // Dragging rows out to other applications starts a native file drag.
+  let pressed: { path: string; x: number; y: number } | null = null;
+  let dragged = false;
+  function press(event: MouseEvent, path: string) {
+    dragged = false;
+    pressed =
+      event.button === 0 && !event.shiftKey && !event.ctrlKey && !event.metaKey
+        ? { path, x: event.clientX, y: event.clientY }
+        : null;
+  }
+  function drag(event: MouseEvent) {
+    if (!pressed) return;
+    if (!(event.buttons & 1)) return void (pressed = null);
+    if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 5)
+      return;
+    const index = items.findIndex((entry) => entry.path === pressed?.path);
+    pressed = null;
+    const entry = items[index];
+    if (!entry || entry.parentEntry) return;
+    const paths = (
+      panel.selected.has(entry.path) ? sources(panel) : [entry]
+    ).map((row) => row.path);
+    if (!paths.every(isLocalPath)) return;
+    // The native drag swallows the mouse-up, so a late click must not reset
+    // the selection.
+    dragged = true;
+    commander.activePanel = side;
+    panel.cursor = index;
+    scroller.focus();
+    api.startFileDrag(paths).catch((error) => ondragerror?.(error));
+  }
   function click(event: MouseEvent, index: number) {
+    if (dragged) return void (dragged = false);
     commander.activePanel = side;
     if (event.shiftKey) {
       const next = new Set(panel.selected);
@@ -214,6 +250,8 @@
     if (header) header.scrollLeft = scroller.scrollLeft;
   }
 </script>
+
+<svelte:window onmousemove={drag} onmouseup={() => (pressed = null)} />
 
 <section
   id={`panel-${side}`}
@@ -352,6 +390,7 @@
           // Keep focus (and panel activation) deferred until click, so the
           // stale cursor doesn't flash before jumping to the clicked row.
           if (e.button === 0) e.preventDefault();
+          press(e, entry.path);
         }}
         ondblclick={() => void open(panel, entry)}
         onkeydown={(e) => {

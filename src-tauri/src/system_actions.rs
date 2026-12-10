@@ -9,7 +9,7 @@ mod linux;
 #[cfg(windows)]
 mod windows;
 
-fn local_item(path: &Path) -> Result<PathBuf> {
+pub(crate) fn local_item(path: &Path) -> Result<PathBuf> {
     if !path.is_absolute() || path.to_str().is_none_or(|path| path.contains('\0')) {
         return Err(FsError::new(
             "invalid_path",

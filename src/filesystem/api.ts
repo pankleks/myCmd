@@ -73,6 +73,8 @@ export const api = {
   copyText: (text: string) => invoke<void>('copy_text_to_clipboard', { text }),
   copyFilesToClipboard: (paths: string[], cut = false) =>
     invoke<void>('copy_files_to_clipboard', { paths, cut }),
+  startFileDrag: (paths: string[]) =>
+    invoke<void>('start_file_drag', { paths }),
   readFilesFromClipboard: () =>
     invoke<ClipboardFiles>('read_files_from_clipboard'),
   list: (path: string) => invoke<Listing>('list_directory', { path }),

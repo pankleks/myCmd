@@ -8,7 +8,7 @@ import { preferences } from '../state/preferences.svelte';
 import { locationKey } from '../filesystem/providers';
 
 vi.mock('../filesystem/api', () => ({
-  api: { listSftp: vi.fn() },
+  api: { listSftp: vi.fn(), startFileDrag: vi.fn() },
   errorMessage: String,
 }));
 let component: ReturnType<typeof mount>;
@@ -140,4 +140,49 @@ it('says the folder is empty even with a parent row', () => {
   expect(target.querySelector('.empty')?.textContent?.trim()).toBe(
     'This folder is empty',
   );
+});
+
+function dragRow(index: number, distance: number) {
+  const row = target.querySelector(`[data-index="${index}"]`)!;
+  row.dispatchEvent(
+    new MouseEvent('mousedown', {
+      bubbles: true,
+      button: 0,
+      clientX: 10,
+      clientY: 10,
+    }),
+  );
+  window.dispatchEvent(
+    new MouseEvent('mousemove', {
+      buttons: 1,
+      clientX: 10 + distance,
+      clientY: 10,
+    }),
+  );
+  row.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  flushSync();
+}
+
+it('drags the selected items out without changing the selection', () => {
+  vi.mocked(api.startFileDrag).mockResolvedValue();
+  commander.left.selected = new Set(['/left/a.txt', '/left/b.txt']);
+  flushSync();
+  dragRow(1, 10);
+  expect(api.startFileDrag).toHaveBeenCalledWith([
+    '/left/a.txt',
+    '/left/b.txt',
+  ]);
+  expect([...commander.left.selected]).toEqual(['/left/a.txt', '/left/b.txt']);
+  expect(commander.left.cursor).toBe(1);
+  expect(commander.activePanel).toBe('left');
+});
+
+it('drags only an unselected row, and not before the mouse moves', () => {
+  vi.mocked(api.startFileDrag).mockResolvedValue();
+  commander.left.selected = new Set(['/left/a.txt']);
+  flushSync();
+  dragRow(1, 2);
+  expect(api.startFileDrag).not.toHaveBeenCalled();
+  dragRow(1, 10);
+  expect(api.startFileDrag).toHaveBeenCalledWith(['/left/b.txt']);
 });
