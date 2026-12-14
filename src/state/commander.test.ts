@@ -276,19 +276,44 @@ describe('location bar paths', () => {
     expect(rows(p)[p.cursor].name).toBe('notes.txt');
   });
 
-  it('keeps the original error when the name is not a file in that folder', async () => {
+  it('opens the folder of a missing file at the first row', async () => {
     listing({ '/home': folder });
     const p = panel();
     p.path = '/elsewhere';
-    for (const path of ['/home/missing.txt', '/nowhere/notes.txt']) {
-      const failure = await openLocation(p, path);
-      expect(failure).toEqual({
+    p.cursor = 2;
+    expect(await openLocation(p, '/home/missing.txt')).toBeUndefined();
+    expect(p.path).toBe('/home');
+    expect(p.error).toBeUndefined();
+    expect(p.cursor).toBe(0);
+  });
+
+  it('shows the error for a missing folder written with a trailing separator', async () => {
+    listing({ '/home': folder });
+    const p = panel();
+    p.path = '/elsewhere';
+    for (const path of ['/home/Documnts/', '/home/Documnts\\']) {
+      expect(await openLocation(p, path)).toEqual({
         code: 'io_error',
         message: `Not a directory: ${path}`,
       });
       expect(p.error).toBe(`Not a directory: ${path}`);
+      expect(p.path).toBe('/elsewhere');
     }
-    expect(api.list).not.toHaveBeenCalledWith('/elsewhere');
+    expect(api.list).not.toHaveBeenCalledWith('/home');
+  });
+
+  it('keeps the original error and folder when the parent cannot be opened', async () => {
+    listing({ '/home': folder });
+    const p = panel();
+    p.path = '/elsewhere';
+    const path = '/nowhere/notes.txt';
+    expect(await openLocation(p, path)).toEqual({
+      code: 'io_error',
+      message: `Not a directory: ${path}`,
+    });
+    expect(p.error).toBe(`Not a directory: ${path}`);
+    expect(p.path).toBe('/elsewhere');
+    expect(api.list).toHaveBeenLastCalledWith('/nowhere');
   });
 
   it('opens the remote folder of a pasted SFTP file path', async () => {

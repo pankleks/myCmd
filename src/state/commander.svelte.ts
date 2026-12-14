@@ -185,6 +185,8 @@ export async function load(
 function fileLocation(path: string) {
   const location = parseLocation(path);
   if (location.kind !== 'local' && location.kind !== 'sftp') return;
+  // A trailing separator names a folder: a missing one is an error.
+  if (/[\\/]$/.test(location.path)) return;
   const split = splitPath(location.path);
   if (!split) return;
   return {
@@ -197,30 +199,26 @@ function fileLocation(path: string) {
 }
 
 /**
- * Opens a folder typed or pasted into the location bar. When the path names a
- * file, opens its folder instead with the cursor on the file. Returns the
- * original error when the path is neither.
+ * Opens a folder typed or pasted into the location bar. When the path cannot
+ * be opened as a folder (a file, or a name that does not exist), opens its
+ * parent folder instead, with the cursor on that name when it is there.
+ * Returns the original error when the parent cannot be opened either.
  */
 export async function openLocation(panel: PanelState, path: string) {
   const failure = await load(panel, path);
   if (!failure) return;
   const target = fileLocation(path);
   if (!target) return failure;
-  let file: FileEntry | undefined;
-  try {
-    const location = parseLocation(target.parent);
-    file = (await providerFor(location).list(location)).entries.find(
-      (entry) =>
-        entry.name === target.name &&
-        entry.type !== 'directory' &&
-        !entry.directoryTarget,
-    );
-  } catch {
-    // The folder is not readable either: keep the first error.
+  if (await load(panel, target.parent)) {
+    // The panel stays where it was; show why the typed path failed.
+    panel.error = errorMessage(failure);
+    return failure;
   }
-  if (!file) return failure;
-  // With hidden files off, a hidden file's folder opens at the first row.
-  return load(panel, target.parent, file.path);
+  // Hidden names are not in the rows while hidden files are off.
+  const index = rows(panel).findIndex(
+    (row) => !row.parentEntry && row.name === target.name,
+  );
+  if (index >= 0) panel.cursor = index;
 }
 
 export function toggle(panel: PanelState, row?: Row) {
