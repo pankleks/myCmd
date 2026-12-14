@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.26] - 2026-12-14
+
+- Pasting a full file path into a panel's location bar opens the file's folder with the cursor on the file, instead of failing. This works for local and SFTP paths.
+
 ## [0.2.25] - 2026-12-10
 
 ### Fixes
