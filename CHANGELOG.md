@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.27] - 2026-12-14
+
+- A path pasted into the location bar whose file does not exist opens the folder, with nothing selected. A missing folder (or a path ending with `/` or `\`) still shows an error.
+
 ## [0.2.26] - 2026-12-14
 
 - Pasting a full file path into a panel's location bar opens the file's folder with the cursor on the file, instead of failing. This works for local and SFTP paths.
