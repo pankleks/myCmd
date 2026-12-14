@@ -1,6 +1,7 @@
 import { api, errorMessage } from '../filesystem/api';
 import type { Column, FileEntry, PanelState, Root } from '../filesystem/types';
 import { globToRegExp } from '../utils/glob';
+import { splitPath } from '../utils/paths';
 import { MAX_FOLDER_SORTS, type FolderSort } from '../utils/config';
 import {
   archiveLocation,
@@ -180,6 +181,48 @@ export async function load(
     if (revision === panel.revision) panel.loading = false;
   }
 }
+/** The folder and file name of a local or SFTP path to a file. */
+function fileLocation(path: string) {
+  const location = parseLocation(path);
+  if (location.kind !== 'local' && location.kind !== 'sftp') return;
+  const split = splitPath(location.path);
+  if (!split) return;
+  return {
+    name: split.name,
+    parent:
+      location.kind === 'local'
+        ? split.parent
+        : locationKey({ ...location, path: split.parent }),
+  };
+}
+
+/**
+ * Opens a folder typed or pasted into the location bar. When the path names a
+ * file, opens its folder instead with the cursor on the file. Returns the
+ * original error when the path is neither.
+ */
+export async function openLocation(panel: PanelState, path: string) {
+  const failure = await load(panel, path);
+  if (!failure) return;
+  const target = fileLocation(path);
+  if (!target) return failure;
+  let file: FileEntry | undefined;
+  try {
+    const location = parseLocation(target.parent);
+    file = (await providerFor(location).list(location)).entries.find(
+      (entry) =>
+        entry.name === target.name &&
+        entry.type !== 'directory' &&
+        !entry.directoryTarget,
+    );
+  } catch {
+    // The folder is not readable either: keep the first error.
+  }
+  if (!file) return failure;
+  // With hidden files off, a hidden file's folder opens at the first row.
+  return load(panel, target.parent, file.path);
+}
+
 export function toggle(panel: PanelState, row?: Row) {
   if (!row || row.parentEntry) return;
   const next = new Set(panel.selected);

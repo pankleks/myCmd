@@ -19,6 +19,7 @@ import {
   matchQuickFind,
   measureDirectory,
   open,
+  openLocation,
   quickFindAppend,
   quickFindBackspace,
   quickFindClose,
@@ -37,6 +38,7 @@ import { MAX_FOLDER_SORTS } from '../utils/config';
 vi.mock('../filesystem/api', () => ({
   api: {
     list: vi.fn(),
+    listSftp: vi.fn(),
     open: vi.fn(),
     measureDirectory: vi.fn(),
     cancelDirectorySizing: vi.fn(),
@@ -245,6 +247,72 @@ describe('reload cursor', () => {
     });
     await load(p);
     expect(rows(p)[p.cursor].name).toBe('a');
+  });
+});
+
+describe('location bar paths', () => {
+  const folder: Listing = {
+    path: '/home',
+    parent: '/',
+    entries: [
+      entry('notes.txt'),
+      entry('docs', { type: 'directory', directoryTarget: true }),
+    ],
+  };
+  function listing(files: Record<string, Listing>) {
+    vi.mocked(api.list).mockImplementation(async (path: string) => {
+      if (files[path]) return files[path];
+      throw { code: 'io_error', message: `Not a directory: ${path}` };
+    });
+  }
+
+  it('opens the folder of a pasted file path with the cursor on the file', async () => {
+    listing({ '/home': folder });
+    const p = panel();
+    p.path = '/elsewhere';
+    expect(await openLocation(p, '/home/notes.txt')).toBeUndefined();
+    expect(p.path).toBe('/home');
+    expect(p.error).toBeUndefined();
+    expect(rows(p)[p.cursor].name).toBe('notes.txt');
+  });
+
+  it('keeps the original error when the name is not a file in that folder', async () => {
+    listing({ '/home': folder });
+    const p = panel();
+    p.path = '/elsewhere';
+    for (const path of ['/home/missing.txt', '/nowhere/notes.txt']) {
+      const failure = await openLocation(p, path);
+      expect(failure).toEqual({
+        code: 'io_error',
+        message: `Not a directory: ${path}`,
+      });
+      expect(p.error).toBe(`Not a directory: ${path}`);
+    }
+    expect(api.list).not.toHaveBeenCalledWith('/elsewhere');
+  });
+
+  it('opens the remote folder of a pasted SFTP file path', async () => {
+    vi.mocked(api.listSftp).mockImplementation(async (_, path: string) => {
+      if (path !== '/data') throw { message: 'Not a folder' };
+      return {
+        path: '/data',
+        parent: '/',
+        entries: [entry('report.pdf', { path: '/data/report.pdf' })],
+      };
+    });
+    const p = panel();
+    const remote = (path: string) =>
+      locationKey({ kind: 'sftp', connectionId: 'c1', path });
+    expect(await openLocation(p, remote('/data/report.pdf'))).toBeUndefined();
+    expect(p.path).toBe(remote('/data'));
+    expect(rows(p)[p.cursor].path).toBe(remote('/data/report.pdf'));
+  });
+
+  it('opens folders as before', async () => {
+    listing({ '/home': folder });
+    const p = panel();
+    expect(await openLocation(p, '/home')).toBeUndefined();
+    expect(api.list).toHaveBeenCalledExactlyOnceWith('/home');
   });
 });
 

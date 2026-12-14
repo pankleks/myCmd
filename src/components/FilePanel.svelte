@@ -8,7 +8,7 @@
   import type { PanelState, Root, Column } from '../filesystem/types';
   import {
     commander,
-    load,
+    openLocation,
     rows,
     toggle,
     open,
@@ -274,7 +274,7 @@
     onconnections={onconnections ? () => onconnections?.(side) : undefined}
     onnavigate={async (path) => {
       commander.activePanel = side;
-      const failure = await load(panel, path);
+      const failure = await openLocation(panel, path);
       if (
         parseLocation(path).kind === 'sftp' &&
         failure &&
