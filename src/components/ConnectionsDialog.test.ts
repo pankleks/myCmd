@@ -118,12 +118,14 @@ it('returns from an untrusted host key to the filled-in form', async () => {
   vi.mocked(api.connectSftp).mockResolvedValueOnce({
     status: 'hostKey',
     fingerprint: 'SHA256:unknown',
+    known: true,
   });
   submit();
   await vi.waitFor(() => {
     flushSync();
     expect(document.activeElement?.textContent).toBe('Back');
   });
+  expect(target.textContent).toContain('already known by a different type');
   (document.activeElement as HTMLButtonElement).click();
   flushSync();
   expect(target.textContent).not.toContain('SHA256:unknown');

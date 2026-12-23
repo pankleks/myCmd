@@ -13,6 +13,11 @@
 - Commands no longer hang when myCmd itself was started from a terminal (Linux, macOS).
 - Windows: commands with quotes, such as `type "two words.txt"`, reach the shell as typed.
 - Windows and macOS: F4 without a configured editor opens scripts and other runnable files in the system text editor (Notepad, TextEdit) instead of running them. To edit them elsewhere, set an editor in Settings.
+- SFTP: logging in with the SSH agent offers all of its keys, not only the first one.
+- SFTP: a second server at the same address on another port is no longer blocked as "key does not match".
+- SFTP: a server known by one of its keys is recognized even when it prefers another. If it no longer offers a known type of key, the question about trusting it says so.
+- The command field understands `cd`, `cd ~`, `cd ~/folder`, `cd 'My Folder'` and `cd My\ Folder` as a Unix shell does, and `~/folder` works in the location bar and as a destination.
+- A relative destination such as `backup` starts at the folder of the copied items. For several items, or with a subfolder, it used to start at the folder myCmd was launched from.
 - ZIP archives keep file dates and, on Linux and macOS, permissions such as the executable bit. Extracting ZIP and 7z archives restores them.
 - A panel that refreshes itself no longer moves the cursor back or ignores keys such as F5 at that moment.
 - After a failed or cancelled operation the remaining items stay selected, so it can be repeated.

@@ -6,7 +6,8 @@ use crate::{
 use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine};
 use serde::{Deserialize, Serialize};
 use ssh2::{
-    CheckResult, FileStat, HostKeyType, KnownHostFileKind, KnownHostKeyFormat, Session, Sftp,
+    CheckResult, FileStat, HostKeyType, KnownHostFileKind, KnownHostKeyFormat, KnownHosts, Session,
+    Sftp,
 };
 use std::{
     collections::HashMap,
@@ -95,6 +96,8 @@ pub struct ConnectRequest {
 pub enum ConnectResult {
     HostKey {
         fingerprint: String,
+        /// The server is known already, by a key of another type.
+        known: bool,
     },
     Connected {
         id: String,
@@ -165,6 +168,10 @@ impl Manager {
         let mut session = Session::new().map_err(error)?;
         session.set_timeout(15_000);
         session.set_tcp_stream(stream);
+        let known_types = {
+            let _guard = self.known_hosts_lock.lock().map_err(lock_error)?;
+            prefer_known_keys(&session, profile, known_path, user_known_path)?
+        };
         session.handshake().map_err(error)?;
         let fingerprint = format!(
             "SHA256:{}",
@@ -198,10 +205,13 @@ impl Manager {
                     "The server key changed after confirmation. Connection blocked.",
                 ));
             }
-            return Ok(ConnectResult::HostKey { fingerprint });
+            return Ok(ConnectResult::HostKey {
+                fingerprint,
+                known: known_types,
+            });
         }
         match request.auth {
-            Auth::Agent => session.userauth_agent(&profile.username).map_err(error)?,
+            Auth::Agent => authenticate_with_agent(&session, &profile.username)?,
             Auth::Key => {
                 let path = profile
                     .key_path
@@ -277,6 +287,47 @@ impl Manager {
     }
 }
 
+/// Offers every key of the SSH agent, as `ssh` does. The library's own
+/// `userauth_agent` stops after the first one.
+fn authenticate_with_agent(session: &Session, username: &str) -> Result<()> {
+    let mut agent = session.agent().map_err(error)?;
+    agent
+        .connect()
+        .map_err(|e| FsError::new("sftp_auth", format!("The SSH agent is not available: {e}")))?;
+    agent.list_identities().map_err(error)?;
+    let identities = agent.identities().map_err(error)?;
+    if identities.is_empty() {
+        return Err(FsError::new(
+            "sftp_auth",
+            "The SSH agent has no keys. Add one with ssh-add, or choose a private key file.",
+        ));
+    }
+    let mut last = None;
+    for identity in &identities {
+        match agent.userauth(username, identity) {
+            Ok(()) => return Ok(()),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(FsError::new(
+        "sftp_auth",
+        format!(
+            "The server accepted none of the {} keys in the SSH agent: {}",
+            identities.len(),
+            last.unwrap()
+        ),
+    ))
+}
+
+const KEY_TYPES: [&str; 6] = [
+    "ssh-ed25519",
+    "ecdsa-sha2-nistp256",
+    "ecdsa-sha2-nistp384",
+    "ecdsa-sha2-nistp521",
+    "ssh-rsa",
+    "ssh-dss",
+];
+
 fn key_type_name(kind: HostKeyType) -> Result<&'static str> {
     Ok(match kind {
         HostKeyType::Rsa => "ssh-rsa",
@@ -294,6 +345,88 @@ fn key_type_name(kind: HostKeyType) -> Result<&'static str> {
     })
 }
 
+/// The server's name in a known_hosts file: a port other than 22 is part of it.
+fn known_host_name(profile: &Profile) -> String {
+    if profile.port == 22 {
+        profile.host.clone()
+    } else {
+        format!("[{}]:{}", profile.host, profile.port)
+    }
+}
+
+/// The text of a known_hosts file; empty when there is none.
+fn read_known_hosts(path: &Path) -> Result<String> {
+    match fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        result => result.map_err(|e| FsError::io(e, path)),
+    }
+}
+
+/// libssh2 compares a key with every entry for the host whatever its type, so
+/// an ed25519 line would "mismatch" an ECDSA key: load the lines of one type.
+/// Unreadable lines are skipped, as OpenSSH does.
+fn hosts_of_type(session: &Session, contents: &str, type_name: &str) -> Result<KnownHosts> {
+    let mut hosts = session.known_hosts().map_err(error)?;
+    for line in contents.lines() {
+        if line.split_whitespace().nth(1) == Some(type_name) {
+            let _ = hosts.read_str(line, KnownHostFileKind::OpenSSH);
+        }
+    }
+    Ok(hosts)
+}
+
+/// Asks the server for a key of a type that is known for it, as OpenSSH does:
+/// a server has several keys, and another one would look like a new server.
+/// Returns whether any key of this server is known.
+fn prefer_known_keys(
+    session: &Session,
+    profile: &Profile,
+    path: &Path,
+    user_path: Option<&Path>,
+) -> Result<bool> {
+    let mut files = Vec::new();
+    for path in user_path.into_iter().chain(std::iter::once(path)) {
+        files.push(read_known_hosts(path)?);
+    }
+    let known_types = |name: &str| -> Result<Vec<&str>> {
+        let mut types = Vec::new();
+        for kind in KEY_TYPES {
+            for contents in &files {
+                // No key equals this one: anything but "not found" is an entry.
+                let result = hosts_of_type(session, contents, kind)?.check(name, b"-");
+                if !matches!(result, CheckResult::NotFound) {
+                    types.push(kind);
+                    break;
+                }
+            }
+        }
+        Ok(types)
+    };
+    let mut types = known_types(&known_host_name(profile))?;
+    let known = !types.is_empty();
+    if !known && profile.port != 22 {
+        types = known_types(&profile.host)?;
+    }
+    if !types.is_empty() {
+        let mut algorithms = session
+            .supported_algs(ssh2::MethodType::HostKey)
+            .map_err(error)?;
+        // Stable: within both groups the library's order stays.
+        algorithms.sort_by_key(|algorithm| {
+            let kind = if algorithm.starts_with("rsa-sha2-") {
+                "ssh-rsa"
+            } else {
+                algorithm
+            };
+            !types.contains(&kind)
+        });
+        session
+            .method_pref(ssh2::MethodType::HostKey, &algorithms.join(","))
+            .map_err(error)?;
+    }
+    Ok(known)
+}
+
 fn verify_host(
     session: &Session,
     profile: &Profile,
@@ -306,12 +439,7 @@ fn verify_host(
     let encoded_key = base64::engine::general_purpose::STANDARD.encode(key);
     let mut trusted = false;
     for path in user_path.into_iter().chain(std::iter::once(path)) {
-        let contents = match fs::read_to_string(path) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(FsError::io(e, path)),
-            Ok(contents) => contents,
-        };
-        let mut hosts = session.known_hosts().map_err(error)?;
+        let contents = read_known_hosts(path)?;
         for line in contents.lines() {
             let fields: Vec<&str> = line.split_whitespace().collect();
             // libssh2 does not know markers; honour @revoked for this exact key.
@@ -327,14 +455,18 @@ fn verify_host(
                     ),
                 ));
             }
-            // libssh2 compares the key with every entry for the host whatever its
-            // type, so an ed25519 line would "mismatch" an ECDSA key: load only lines
-            // of the server's key type. Unreadable lines are skipped, as OpenSSH does.
-            if fields.get(1) == Some(&type_name) {
-                let _ = hosts.read_str(line, KnownHostFileKind::OpenSSH);
-            }
         }
-        match hosts.check_port(&profile.host, profile.port, key) {
+        let hosts = hosts_of_type(session, &contents, type_name)?;
+        let mut result = hosts.check(&known_host_name(profile), key);
+        // The entry for port 22 can confirm a server on another port, but a
+        // different key there only means that it is another server.
+        if profile.port != 22
+            && matches!(result, CheckResult::NotFound)
+            && matches!(hosts.check(&profile.host, key), CheckResult::Match)
+        {
+            result = CheckResult::Match;
+        }
+        match result {
             CheckResult::Match => trusted = true,
             CheckResult::NotFound => {}
             _ => {
@@ -364,11 +496,7 @@ fn save_host(
             .read_file(path, KnownHostFileKind::OpenSSH)
             .map_err(error)?;
     }
-    let host = if profile.port == 22 {
-        profile.host.clone()
-    } else {
-        format!("[{}]:{}", profile.host, profile.port)
-    };
+    let host = known_host_name(profile);
     let format = match kind {
         HostKeyType::Rsa => KnownHostKeyFormat::SshRsa,
         HostKeyType::Dss => KnownHostKeyFormat::SshDss,
@@ -735,6 +863,121 @@ pub(crate) mod tests {
         );
     }
 
+    #[test]
+    fn known_hosts_tell_servers_on_other_ports_apart() {
+        use HostKeyType::{Ecdsa256, Ed25519};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("known_hosts");
+        let session = Session::new().unwrap();
+        let standard = profile();
+        let other = Profile {
+            port: 2222,
+            ..profile()
+        };
+        save_host(&session, &standard, b"standard", Ed25519, &path).unwrap();
+        let verify = |profile: &Profile, key: &[u8]| {
+            verify_host(&session, profile, key, Ed25519, &path, None)
+        };
+        // Another server behind the same address is new, not "changed".
+        assert!(!verify(&other, b"other").unwrap());
+        // The same server on a second port is recognized by its key.
+        assert!(verify(&other, b"standard").unwrap());
+        save_host(&session, &other, b"other", Ed25519, &path).unwrap();
+        assert!(verify(&other, b"other").unwrap());
+        assert!(verify(&standard, b"standard").unwrap());
+        assert!(verify(&standard, b"other").is_err());
+        assert!(verify(&other, b"replaced").is_err());
+
+        let known = |profile: &Profile| {
+            let session = Session::new().unwrap();
+            prefer_known_keys(&session, profile, &path, None).unwrap()
+        };
+        assert!(known(&other));
+        let third = Profile {
+            port: 3333,
+            ..profile()
+        };
+        assert!(!known(&third));
+        save_host(&session, &third, b"ecdsa", Ecdsa256, &path).unwrap();
+        assert!(known(&third));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "starts a private local OpenSSH server and agent; requires /usr/sbin/sshd, ssh-keygen, ssh-agent and ssh-add"]
+    fn sftp_live_agent_offers_every_key_and_known_host_keys_come_first() {
+        use std::process::{Command, Stdio};
+        struct Agent(std::process::Child);
+        impl Drop for Agent {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let fixture = Fixture::new();
+        let file = |name: &str| fixture.dir.path().join(name);
+        let request = || ConnectRequest {
+            auth: Auth::Agent,
+            ..fixture.request(None)
+        };
+        let manager = Manager::default();
+        let name = known_host_name(&fixture.profile);
+        let key = |file_name: &str| fs::read_to_string(file(file_name)).unwrap();
+
+        // Known by a type the server does not have: ask, and say so.
+        fs::write(
+            &fixture.known,
+            format!("{name} ssh-rsa AAAAB3NzaC1yc2EAAAAB\n"),
+        )
+        .unwrap();
+        for (known, contents) in [(false, String::new()), (true, key("known_hosts"))] {
+            fs::write(&fixture.known, contents).unwrap();
+            match manager.connect(request(), &fixture.known, None).unwrap() {
+                ConnectResult::HostKey { known: actual, .. } => assert_eq!(actual, known),
+                _ => panic!("An unknown key needs explicit trust"),
+            }
+        }
+
+        let socket = file("agent.sock");
+        let agent = Command::new("ssh-agent")
+            .args(["-D", "-a"])
+            .arg(&socket)
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let _agent = Agent(agent);
+        for _ in 0..100 {
+            if socket.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::env::set_var("SSH_AUTH_SOCK", &socket);
+        // Whichever of its keys the server is known by, it is not a new server.
+        for host_key in ["host.pub", "host_ecdsa.pub"] {
+            fs::write(&fixture.known, format!("{name} {}", key(host_key))).unwrap();
+            let error = manager
+                .connect(request(), &fixture.known, None)
+                .unwrap_err();
+            assert!(error.message.contains("no keys"), "{}", error.message);
+        }
+        let add = |key: &str| {
+            let output = Command::new("ssh-add").arg(file(key)).output().unwrap();
+            assert!(output.status.success());
+        };
+        add("stranger");
+        let error = manager
+            .connect(request(), &fixture.known, None)
+            .unwrap_err();
+        assert!(error.message.contains("none of the 1"), "{}", error.message);
+        // The agent lists the refused key first.
+        add("client");
+        assert!(matches!(
+            manager.connect(request(), &fixture.known, None).unwrap(),
+            ConnectResult::Connected { .. }
+        ));
+    }
+
     #[cfg(unix)]
     pub struct Fixture {
         pub dir: tempfile::TempDir,
@@ -746,9 +989,14 @@ pub(crate) mod tests {
     impl Fixture {
         pub fn new() -> Self {
             let dir = tempfile::tempdir().unwrap();
-            for key in ["host", "client"] {
+            for (key, kind) in [
+                ("host", "ed25519"),
+                ("host_ecdsa", "ecdsa"),
+                ("client", "ed25519"),
+                ("stranger", "ed25519"),
+            ] {
                 let output = std::process::Command::new("ssh-keygen")
-                    .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+                    .args(["-q", "-t", kind, "-N", "", "-f"])
                     .arg(dir.path().join(key))
                     .output()
                     .unwrap();
@@ -769,7 +1017,7 @@ pub(crate) mod tests {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let port = listener.local_addr().unwrap().port();
             drop(listener);
-            let config = format!("Port {port}\nListenAddress 127.0.0.1\nHostKey {}\nAuthorizedKeysFile {}\nPidFile {}\nStrictModes no\nUsePAM no\nPasswordAuthentication no\nPubkeyAuthentication yes\nPermitRootLogin yes\nAllowUsers {username}\nSubsystem sftp internal-sftp\nLogLevel ERROR\n", dir.path().join("host").display(), dir.path().join("client.pub").display(), dir.path().join("sshd.pid").display());
+            let config = format!("Port {port}\nListenAddress 127.0.0.1\nHostKey {}\nHostKey {}\nAuthorizedKeysFile {}\nPidFile {}\nStrictModes no\nUsePAM no\nPasswordAuthentication no\nPubkeyAuthentication yes\nPermitRootLogin yes\nAllowUsers {username}\nSubsystem sftp internal-sftp\nLogLevel ERROR\n", dir.path().join("host").display(), dir.path().join("host_ecdsa").display(), dir.path().join("client.pub").display(), dir.path().join("sshd.pid").display());
             let config_path = dir.path().join("sshd_config");
             fs::write(&config_path, config).unwrap();
             let log = fs::File::create(dir.path().join("sshd.log")).unwrap();
@@ -820,7 +1068,7 @@ pub(crate) mod tests {
                 .connect(self.request(None), &self.known, None)
                 .unwrap();
             let fingerprint = match result {
-                ConnectResult::HostKey { fingerprint } => fingerprint,
+                ConnectResult::HostKey { fingerprint, .. } => fingerprint,
                 _ => panic!("Unknown server must require explicit trust"),
             };
             assert_eq!(

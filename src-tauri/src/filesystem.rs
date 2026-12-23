@@ -83,12 +83,22 @@ pub fn directory_size_checked(p: &Path, check: impl Fn() -> Result<()>) -> Resul
     }
     Ok(total)
 }
-pub fn absolute(p: &Path) -> Result<PathBuf> {
-    let p = if p == Path::new("~") {
-        dirs::home_dir().ok_or_else(|| FsError::new("not_found", "Home directory unavailable"))?
-    } else {
-        p.to_owned()
+/// Replaces a leading `~` by the home folder, as shells do.
+pub fn expand_home(p: &Path) -> Result<PathBuf> {
+    let Ok(rest) = p.strip_prefix("~") else {
+        return Ok(p.to_owned());
     };
+    let home =
+        dirs::home_dir().ok_or_else(|| FsError::new("not_found", "Home directory unavailable"))?;
+    // `join` with an empty path would add a trailing separator.
+    Ok(if rest.as_os_str().is_empty() {
+        home
+    } else {
+        home.join(rest)
+    })
+}
+pub fn absolute(p: &Path) -> Result<PathBuf> {
+    let p = expand_home(p)?;
     fs::canonicalize(&p).map_err(|e| FsError::io(e, &p))
 }
 

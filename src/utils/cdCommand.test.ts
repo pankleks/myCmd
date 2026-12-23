@@ -10,6 +10,17 @@ describe('standalone directory commands', () => {
     expect(cdTarget('cd \\tools', 'C:\\work')).toBe('C:\\tools');
     expect(cdTarget('cd "a&b"', '/home')).toBe('/home/a&b');
   });
+  it('understands home and Unix quoting', () => {
+    expect(cdTarget('cd', '/data')).toBe('~');
+    expect(cdTarget('cd ~', '/data')).toBe('~');
+    expect(cdTarget('cd ~/My\\ Files', '/data')).toBe('~/My Files');
+    expect(cdTarget("cd 'My $5 Dir'", '/data')).toBe('/data/My $5 Dir');
+    expect(cdTarget('cd My\\ Dir', '/data')).toBe('/data/My Dir');
+    expect(cdTarget('cd ~backup', '/data')).toBe('/data/~backup');
+    expect(cdTarget("cd 'a' 'b'", '/data')).toBe("/data/'a' 'b'");
+    expect(cdTarget('cd ~', 'C:\\work')).toBe('~');
+    expect(cdTarget("cd 'x'", 'C:\\work')).toBe("C:\\work\\'x'");
+  });
   it('leaves queries, expansions and compound commands to the shell', () => {
     for (const command of [
       'cd',

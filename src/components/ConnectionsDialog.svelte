@@ -39,6 +39,7 @@
   let activity = $state<'connect' | 'disconnect'>();
   let busy = $derived(!!activity);
   let fingerprint = $state('');
+  let knownServer = $state(false);
   let error = $state('');
   let disposed = false;
 
@@ -107,6 +108,7 @@
       }
       if (result.status === 'hostKey') {
         fingerprint = result.fingerprint;
+        knownServer = !!result.known;
         return;
       }
       password = '';
@@ -170,6 +172,11 @@
       with the server administrator before trusting the server:
     </p>
     <p class="path">{fingerprint}</p>
+    {#if knownServer}<p class="danger-text">
+        This server is already known by a different type of key, which it did
+        not offer now. It may have been reinstalled, or someone may be
+        intercepting the connection.
+      </p>{/if}
   {:else}
     <fieldset disabled={busy}>
       <label

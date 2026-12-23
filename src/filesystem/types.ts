@@ -28,7 +28,7 @@ export interface SftpConnectRequest {
   trustFingerprint?: string;
 }
 export type SftpConnectResult =
-  | { status: 'hostKey'; fingerprint: string }
+  | { status: 'hostKey'; fingerprint: string; known?: boolean }
   | { status: 'connected'; id: string; path: string; name: string };
 export interface Listing {
   path: string;

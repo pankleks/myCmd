@@ -273,7 +273,14 @@ impl Worker {
             }
             destination
         } else {
-            let destination = filesystem::absolute(Path::new(&destination))?;
+            let destination = filesystem::expand_home(Path::new(&destination))?;
+            if !destination.has_root() {
+                return Err(FsError::new(
+                    "invalid_path",
+                    "Enter the full path of the destination folder",
+                ));
+            }
+            let destination = filesystem::absolute(&destination)?;
             if !destination.is_dir() {
                 return Err(FsError::new(
                     "invalid_path",

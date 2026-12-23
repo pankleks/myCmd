@@ -740,6 +740,7 @@ impl Worker {
                 members,
                 destination,
             } => {
+                let destination = full_destination([&archive_path], &destination)?;
                 // Stage next to the target, not in /tmp (often RAM-backed tmpfs), so
                 // the final step is a rename instead of a second full copy.
                 let staging = tempfile::Builder::new()
@@ -837,7 +838,7 @@ impl Worker {
             ));
         }
         let name = zip_name(&name)?;
-        let destination = filesystem::absolute(&destination)?;
+        let destination = filesystem::absolute(&full_destination(&sources, &destination)?)?;
         if !destination.is_dir() {
             return Err(FsError::new(
                 "invalid_path",
@@ -1021,8 +1022,8 @@ impl Worker {
         destination: PathBuf,
         moving: bool,
     ) -> Result<()> {
-        let destination = transfer_destination(&sources, destination)?;
-        if destination.is_dir() || destination == Path::new("~") {
+        let destination = full_destination(&sources, &destination)?;
+        if destination.is_dir() {
             return self.batch(sources, destination, moving);
         }
         if sources.len() != 1 {
@@ -1304,17 +1305,33 @@ pub(crate) fn numbered_name(name: &str, n: u32, folder: bool) -> String {
     format!("{stem} ({n}){extension}")
 }
 
-fn transfer_destination(sources: &[PathBuf], destination: PathBuf) -> Result<PathBuf> {
-    if let [source] = sources {
-        if destination != Path::new("~")
-            && destination.parent() == Some(Path::new(""))
-            && destination.file_name().is_some()
-        {
-            protect(source)?;
-            return Ok(filesystem::absolute(source.parent().unwrap())?.join(destination));
-        }
+/// The full path of a typed destination. A relative one starts at the folder
+/// the items are in: the app's own working directory means nothing to the user.
+fn full_destination<'a>(
+    items: impl IntoIterator<Item = &'a PathBuf>,
+    destination: &Path,
+) -> Result<PathBuf> {
+    let destination = filesystem::expand_home(destination)?;
+    if destination.has_root() {
+        return Ok(destination);
     }
-    Ok(destination)
+    let mut folders = items.into_iter().map(|item| item.parent());
+    let folder = folders.next().flatten();
+    match folder {
+        // `C:name` depends on a current folder per drive.
+        Some(folder)
+            if !matches!(
+                destination.components().next(),
+                None | Some(std::path::Component::Prefix(_))
+            ) && folders.all(|other| other == Some(folder)) =>
+        {
+            Ok(filesystem::absolute(folder)?.join(destination))
+        }
+        _ => Err(FsError::new(
+            "invalid_path",
+            "Enter the full path of the destination folder",
+        )),
+    }
 }
 
 /// Whether `p` exists, without following a final symbolic link.
@@ -1992,8 +2009,7 @@ mod tests {
         for moving in [false, true] {
             fs::write(&source, "payload").unwrap();
             let destination =
-                transfer_destination(std::slice::from_ref(&source), PathBuf::from("pkmain02.sh"))
-                    .unwrap();
+                full_destination(std::slice::from_ref(&source), Path::new("pkmain02.sh")).unwrap();
             assert_eq!(destination, target);
             let mut w = worker("overwrite");
             w.transfer_sources(vec![source.clone()], destination, moving)
@@ -2001,10 +2017,27 @@ mod tests {
             assert_eq!(source.exists(), !moving);
             assert_eq!(fs::read_to_string(&target).unwrap(), "payload");
         }
+        let resolve = |sources: &[PathBuf], destination: &str| {
+            full_destination(sources, Path::new(destination))
+        };
+        let one = std::slice::from_ref(&source);
+        for relative in ["src", ".", "nested/name.txt", "../up"] {
+            assert_eq!(resolve(one, relative).unwrap(), canonical.join(relative));
+        }
+        let absolute = dir.path().join("elsewhere.txt");
+        assert_eq!(full_destination(one, &absolute).unwrap(), absolute);
+        let home = dirs::home_dir().unwrap();
+        assert_eq!(resolve(one, "~").unwrap(), home);
+        assert_eq!(resolve(one, "~/sub").unwrap(), home.join("sub"));
+        // Several items share their folder; without one there is no answer.
+        let sibling = dir.path().join("sibling");
+        let elsewhere = dir.path().join("nested/item");
         assert_eq!(
-            transfer_destination(std::slice::from_ref(&source), PathBuf::from("src")).unwrap(),
-            canonical.join("src")
+            resolve(&[source.clone(), sibling], "out").unwrap(),
+            canonical.join("out")
         );
+        assert!(resolve(&[source.clone(), elsewhere], "out").is_err());
+        assert!(resolve(one, "").is_err());
         #[cfg(unix)]
         {
             let other = dir.path().join("other");
@@ -2013,25 +2046,10 @@ mod tests {
             let link = dir.path().join("link.sh");
             std::os::unix::fs::symlink(other.join("original.sh"), &link).unwrap();
             assert_eq!(
-                transfer_destination(&[link], PathBuf::from("renamed.sh")).unwrap(),
+                resolve(&[link], "renamed.sh").unwrap(),
                 canonical.join("renamed.sh")
             );
         }
-        for destination in [
-            dir.path().join("elsewhere.txt"),
-            PathBuf::from("~"),
-            PathBuf::from("."),
-            PathBuf::from("nested/name.txt"),
-        ] {
-            assert_eq!(
-                transfer_destination(std::slice::from_ref(&source), destination.clone()).unwrap(),
-                destination
-            );
-        }
-        assert_eq!(
-            transfer_destination(&[source.clone(), source], PathBuf::from("out")).unwrap(),
-            PathBuf::from("out")
-        );
     }
 
     #[test]
