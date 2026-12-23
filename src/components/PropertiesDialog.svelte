@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
+  import Dialog from './Dialog.svelte';
   import { api, errorMessage } from '../filesystem/api';
   import type { FileProperties } from '../filesystem/types';
   import { bytes, date } from '../utils/format';
@@ -14,7 +15,6 @@
     onclose: () => void;
     onapplied: () => Promise<void>;
   } = $props();
-  let dialog: HTMLDialogElement;
   let info = $state<FileProperties>();
   let loading = $state(true);
   let saving = $state(false);
@@ -48,8 +48,6 @@
     readOnly = properties.readOnly;
   }
   onMount(() => {
-    dialog.showModal();
-    dialog.querySelector<HTMLButtonElement>('button')?.focus();
     void api
       .properties(path)
       .then((properties) => {
@@ -112,17 +110,16 @@
   }
 </script>
 
-<dialog
-  bind:this={dialog}
-  class="properties-dialog dialog-md"
-  aria-labelledby="properties-title"
-  oncancel={(event) => {
-    event.preventDefault();
+<Dialog
+  title="Properties"
+  size="md"
+  class="properties-dialog"
+  {error}
+  status={loading ? 'Loading properties…' : notice}
+  onclose={() => {
     if (!saving) onclose();
   }}
 >
-  <h2 id="properties-title">Properties</h2>
-  {#if loading}<p role="status">Loading properties…</p>{/if}
   {#if info}
     <dl>
       <dt>Name</dt>
@@ -136,8 +133,8 @@
             : 'File'}
       </dd>
       <dt>Full path</dt>
-      <dd class="path">
-        {displayPath(info.path)}
+      <dd>
+        <span class="path">{displayPath(info.path)}</span>
         <button type="button" onclick={copyPath}>Copy path</button>
       </dd>
       <dt>Size</dt>
@@ -173,53 +170,53 @@
       {#if info.group != null}<dt>Group</dt>
         <dd>{info.group}</dd>{/if}
     </dl>
-    <fieldset disabled={saving || info.type === 'symlink'}>
-      <legend>Permissions</legend>
-      {#if info.mode != null}
-        <table>
-          <thead
-            ><tr
-              ><th scope="col">Applies to</th>{#each permissions as [label]}<th
-                  scope="col">{label}</th
-                >{/each}</tr
-            ></thead
+    <section aria-labelledby="properties-permissions">
+      <h3 id="properties-permissions">Permissions</h3>
+      <fieldset disabled={saving || info.type === 'symlink'}>
+        {#if info.mode != null}
+          <table>
+            <thead
+              ><tr
+                ><th scope="col">Applies to</th
+                >{#each permissions as [label]}<th scope="col">{label}</th
+                  >{/each}</tr
+              ></thead
+            >
+            <tbody
+              >{#each subjects as [subject, shift]}<tr>
+                  <th scope="row">{subject}</th>
+                  {#each permissions as [label, bit]}
+                    <td
+                      ><input
+                        type="checkbox"
+                        aria-label={`${subject} ${label.toLowerCase()}`}
+                        checked={(mode & (bit << shift)) !== 0}
+                        onchange={(event) => {
+                          const mask = bit << shift;
+                          mode = event.currentTarget.checked
+                            ? mode | mask
+                            : mode & ~mask;
+                        }}
+                      /></td
+                    >
+                  {/each}
+                </tr>{/each}</tbody
+            >
+          </table>
+        {:else}
+          <label class="check-label"
+            ><input type="checkbox" bind:checked={readOnly} /> Read-only</label
           >
-          <tbody
-            >{#each subjects as [subject, shift]}<tr>
-                <th scope="row">{subject}</th>
-                {#each permissions as [label, bit]}
-                  <td
-                    ><input
-                      type="checkbox"
-                      aria-label={`${subject} ${label.toLowerCase()}`}
-                      checked={(mode & (bit << shift)) !== 0}
-                      onchange={(event) => {
-                        const mask = bit << shift;
-                        mode = event.currentTarget.checked
-                          ? mode | mask
-                          : mode & ~mask;
-                      }}
-                    /></td
-                  >
-                {/each}
-              </tr>{/each}</tbody
-          >
-        </table>
-      {:else}
-        <label class="check-label"
-          ><input type="checkbox" bind:checked={readOnly} /> Read-only</label
-        >
-      {/if}
-    </fieldset>
-    <p class="hint">
-      {info.type === 'symlink'
-        ? 'Symbolic link permissions cannot be edited. Targets are not modified.'
-        : 'Changes apply only to this item, not its contents.'}
-    </p>
+        {/if}
+      </fieldset>
+      <p class="hint">
+        {info.type === 'symlink'
+          ? 'Symbolic link permissions cannot be edited. Targets are not modified.'
+          : 'Changes apply only to this item, not its contents.'}
+      </p>
+    </section>
   {/if}
-  {#if error}<p class="danger-text" role="alert">{error}</p>{/if}
-  {#if notice}<p role="status">{notice}</p>{/if}
-  <div class="dialog-actions">
+  {#snippet actions()}
     <button type="button" disabled={saving} onclick={onclose}>Close</button>
     <button
       type="button"
@@ -227,37 +224,17 @@
       disabled={!dirty || saving}
       onclick={apply}>{saving ? 'Applying…' : 'Apply'}</button
     >
-  </div>
-</dialog>
+  {/snippet}
+</Dialog>
 
 <style>
-  dl {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    align-items: baseline;
-    gap: 10px 16px;
-  }
-  dt {
-    margin: 0;
-  }
-  dt,
-  dd {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
   dd button {
     margin-left: 8px;
-  }
-  .path {
-    white-space: pre-wrap;
-  }
-  fieldset {
-    margin-top: 20px;
-    border: 1px solid var(--border);
   }
   table {
     width: 100%;
     table-layout: fixed;
+    border-collapse: collapse;
     text-align: center;
   }
   th {
@@ -265,7 +242,7 @@
   }
   th,
   td {
-    padding: 6px;
+    padding: 6px 0;
     vertical-align: middle;
   }
   th:first-child {

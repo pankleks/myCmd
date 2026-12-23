@@ -239,10 +239,6 @@ main {
   font-size: 14px;
   color: #f0f0f0;
 }
-/* Fields stack with one gap, also after a row of fields (Host + Port). */
-dialog :where(label, .field-row) + :where(label, .field-row) {
-  margin-top: 14px;
-}
 .columns {
   background: #1c222b;
   overflow: hidden;
@@ -554,14 +550,9 @@ dialog :where(label, .field-row) + :where(label, .field-row) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.error-command {
-  font-family: var(--font-mono);
-  overflow-wrap: anywhere;
-}
 .error-output {
   max-height: 35vh;
   overflow: auto;
-  margin: 0;
   padding: 8px;
   background: #171b23;
   color: var(--danger-text);
@@ -606,47 +597,115 @@ kbd {
   color: var(--focus);
   font-size: 12px;
 }
+/* Every dialog is Dialog.svelte: header, scrolling body, fixed footer. The
+   file viewer is a separate full-window <dialog>, so rules for dialog content
+   start with .dialog or .dialog-body and never reach a previewed file. */
 dialog {
-  width: 480px;
-  max-width: 90vw;
-  max-height: 90vh;
-  overflow: auto;
+  padding: 0;
+  overflow: hidden;
   border: 0;
   background: var(--surface);
   color: #e1e7f1;
-  padding: 24px;
 }
-/* Controls and the dialog surface are close in color: give controls a
-   visible edge. Low specificity, so .primary, .danger and hover still win. */
-dialog:where(:not(.file-viewer))
-  :is(button, select):where(:not(.location-option)) {
-  background: var(--control);
-  border: 1px solid var(--control-border);
+dialog::backdrop {
+  background: #090e188c;
 }
-dialog:where(:not(.file-viewer)) input:where(:not([type='checkbox'])) {
-  border: 1px solid var(--control-border);
+.dialog {
+  width: 480px;
+  max-width: 90vw;
+  max-height: 90vh;
 }
-dialog:where(:not(.file-viewer)) button:focus-visible {
-  outline-offset: 2px;
+.dialog.dialog-md {
+  width: 600px;
 }
-/* Long dialogs (Settings, Update): header, sections and a sticky action bar. */
-dialog.sectioned {
-  padding: 0;
+.dialog.dialog-lg {
+  width: 760px;
 }
-.sectioned header {
-  padding: 22px 24px 16px;
+.dialog[open],
+.dialog-frame {
+  display: flex;
+  flex-direction: column;
+}
+.dialog-frame {
+  min-height: 0;
+}
+.dialog-header {
+  flex: none;
+  padding: 20px 24px 16px;
   border-bottom: 1px solid var(--divider);
 }
-.sectioned header h2 {
+.dialog-header h2 {
   margin: 0;
+  font-size: 20px;
+  overflow-wrap: anywhere;
 }
-.sectioned section {
-  padding: 16px 24px;
+.dialog-header p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
 }
-.sectioned section + section {
+.dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 24px;
+}
+.dialog-footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 12px 24px;
+  background: var(--bg-bar);
   border-top: 1px solid var(--divider);
 }
-.sectioned h3 {
+.dialog-status {
+  max-height: 30vh;
+  overflow: auto;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.dialog-status:empty {
+  display: none;
+}
+.dialog-actions {
+  display: flex;
+  flex: 1 0 auto;
+  justify-content: flex-end;
+  gap: 8px;
+}
+/* Spacing in a body: each block keeps 16 px to the one above it. */
+.dialog-body
+  :where(p, label, .field, .field-row, dl, ul, pre, fieldset, .settings-row) {
+  margin: 16px 0 0;
+}
+.dialog-body :where(:first-child) {
+  margin-top: 0;
+}
+.dialog-body :where(p) {
+  color: var(--text-secondary);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.dialog-body :where(label:not(.check-label, [for]), .field) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dialog-body :where(fieldset) {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.dialog-body * + section {
+  margin: 20px -24px 0;
+  padding: 16px 24px 0;
+  border-top: 1px solid var(--divider);
+}
+.dialog-body h3 {
   margin: 0 0 12px;
   font-size: 12px;
   font-weight: 650;
@@ -654,30 +713,52 @@ dialog.sectioned {
   text-transform: uppercase;
   color: var(--text-muted);
 }
-.sectioned footer {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 12px 24px;
-  background: #1c222b;
-  border-top: 1px solid var(--divider);
+.dialog-body dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px 16px;
 }
-.sectioned footer .dialog-actions {
-  margin: 0 0 0 auto;
+.dialog-body dt {
+  color: var(--text-muted);
 }
-.hint {
+.dialog-body dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* Controls: one height, and a visible edge because their color is close to
+   the dialog's. Low specificity, so .primary, .danger and hover still win. */
+.dialog :where(button, select):where(:not(.location-option)) {
+  min-height: 32px;
+  padding: 4px 12px;
+  background: var(--control);
+  border: 1px solid var(--control-border);
+}
+.dialog :where(input:not([type='checkbox'])) {
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--control-border);
+}
+.dialog :where(select) {
+  width: 100%;
+}
+.dialog button:focus-visible {
+  outline-offset: 2px;
+}
+.dialog .path {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+.dialog .hint {
   color: var(--text-muted);
   font-size: 12px;
-  margin: 8px 0 0;
+  margin-top: 8px;
 }
-dialog::backdrop {
-  background: #090e188c;
-}
-.shortcuts-list {
-  max-height: 65vh;
-  overflow: auto;
+/* Focused only so the keyboard scrolls the dialog; it needs no ring. */
+.shortcuts-list:focus {
+  outline: none;
 }
 .shortcuts-list table {
   width: 100%;
@@ -699,46 +780,11 @@ dialog::backdrop {
   white-space: normal;
 }
 /* Type scale: 11 / 12 / 13 / 14 / 16 / 20 px. Spacing: multiples of 4 px. */
-dialog h2 {
-  font-size: 20px;
-  margin: 0 0 16px;
-}
-dialog p {
-  overflow-wrap: anywhere;
-  color: var(--text-secondary);
-  line-height: 1.6;
-}
 .delete-names {
   max-height: 220px;
   overflow: auto;
-  margin: 0;
   padding-left: 20px;
   overflow-wrap: anywhere;
-}
-dialog label:not(.check-label) {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-dialog input:not([type='checkbox']) {
-  width: 100%;
-}
-.dialog-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  margin-top: 24px;
-}
-.dialog-actions button {
-  /* 6 px + the 1 px dialog control border keeps the earlier button height. */
-  padding: 6px 12px;
-}
-/* Dialog widths: default 480 px, .dialog-md 600 px, .dialog-lg 760 px. */
-dialog.dialog-md {
-  width: 600px;
-}
-dialog.dialog-lg {
-  width: 760px;
 }
 .primary {
   background: var(--accent);
@@ -937,7 +983,7 @@ dialog.file-viewer:focus {
 }
 .directory-summary {
   display: grid;
-  gap: 10px;
+  gap: 16px;
   margin: 0;
   padding: 20px 24px 8px;
 }
@@ -1148,16 +1194,13 @@ dialog.file-viewer:focus {
 .check-label {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 14px;
-  font-size: 13px;
+  gap: 8px;
 }
 .settings-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-top: 14px;
+  gap: 24px;
 }
 .settings-row input[type='number'] {
   width: 84px;
@@ -1174,23 +1217,9 @@ input[type='checkbox'] {
 input[type='checkbox']:focus-visible {
   outline-offset: 2px;
 }
-.shortcuts-list:focus-visible,
+.dialog-body:focus-visible,
 .error-output:focus-visible,
 .error-message:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
-}
-dl {
-  font-size: 14px;
-}
-dt {
-  color: var(--text-muted);
-  margin-top: 10px;
-}
-dd {
-  margin: 4px 0;
-}
-.conflict-path {
-  font-family: var(--font-mono);
-  font-size: 13px;
 }

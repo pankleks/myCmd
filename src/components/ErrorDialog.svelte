@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import Dialog from './Dialog.svelte';
   let {
     command,
     title = 'Command failed',
@@ -11,33 +11,18 @@
     output: string;
     onclose: () => void;
   } = $props();
-  let dialog: HTMLDialogElement;
-  let close: HTMLButtonElement;
-  onMount(() => {
-    dialog.showModal();
-    close.focus(); // Enter closes; the output itself is the next Tab stop.
-  });
 </script>
 
-<dialog
-  aria-labelledby="error-title"
-  bind:this={dialog}
-  oncancel={(event) => {
-    event.preventDefault();
-    onclose();
-  }}
->
-  <h2 id="error-title">{title}</h2>
+<!-- Enter closes; the output itself scrolls with the keyboard after Tab. -->
+<Dialog {title} {onclose}>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (long text scrolls with the keyboard) -->
-  {#if command}<p class="error-command">{command}</p>
+  {#if command}<p class="path">{command}</p>
     <pre class="error-output" tabindex="0">{output}</pre>
   {:else}
     <!-- A message, not program output: plain text, not a monospace block. -->
     <p class="error-message" tabindex="0">{output}</p>
   {/if}
-  <div class="dialog-actions">
-    <button type="button" class="primary" bind:this={close} onclick={onclose}
-      >Close</button
-    >
-  </div>
-</dialog>
+  {#snippet actions()}
+    <button type="button" class="primary" onclick={onclose}>Close</button>
+  {/snippet}
+</Dialog>

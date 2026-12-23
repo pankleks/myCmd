@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import Dialog from './Dialog.svelte';
   import { api, errorMessage, type AvailableUpdate } from '../filesystem/api';
   import { noteBlocks } from '../utils/releaseNotes';
 
@@ -9,7 +9,6 @@
     onclose,
   }: { update: AvailableUpdate; current: string; onclose: () => void } =
     $props();
-  let dialog: HTMLDialogElement;
   let message = $state('');
   let blocks = $derived(noteBlocks(update.notes));
   let published = $derived.by(() => {
@@ -22,8 +21,6 @@
           day: 'numeric',
         });
   });
-
-  onMount(() => dialog.showModal());
 
   async function copy(command: string) {
     try {
@@ -49,21 +46,14 @@
       >{:else}{span.text}{/if}{/each}
 {/snippet}
 
-<dialog
-  class="update-dialog sectioned dialog-lg"
-  aria-labelledby="update-title"
-  bind:this={dialog}
-  oncancel={(event) => {
-    event.preventDefault();
-    onclose();
-  }}
+<Dialog
+  title={`myCmd ${update.version} is available`}
+  subtitle={`You have ${current}${published ? ` · released ${published}` : ''}`}
+  size="lg"
+  class="update-dialog"
+  status={message}
+  {onclose}
 >
-  <header>
-    <h2 id="update-title">myCmd {update.version} is available</h2>
-    <p>
-      You have {current}{#if published}&nbsp;· released {published}{/if}
-    </p>
-  </header>
   <section aria-labelledby="update-install-title">
     <h3 id="update-install-title">Update this installation</h3>
     {#each update.instructions as item (item.target)}
@@ -114,21 +104,17 @@
         </p>{/if}
     </div>
   </section>
-  <footer>
-    <span class="message" role="status">{message}</span>
-    <div class="dialog-actions">
-      <button type="button" onclick={openReleasePage}>Release page</button>
-      <button type="button" class="primary" onclick={onclose}>Close</button>
-    </div>
-  </footer>
-</dialog>
+  {#snippet actions()}
+    <button type="button" onclick={openReleasePage}>Release page</button><button
+      type="button"
+      class="primary"
+      data-autofocus
+      onclick={onclose}>Close</button
+    >
+  {/snippet}
+</Dialog>
 
 <style>
-  header p {
-    margin: 6px 0 0;
-    color: var(--text-muted);
-    font-size: 13px;
-  }
   .update-step {
     display: flex;
     flex-direction: column;
@@ -195,9 +181,5 @@
   .update-empty {
     color: var(--text-muted);
     font-size: 13px;
-  }
-  .message {
-    color: var(--text-muted);
-    font-size: 12px;
   }
 </style>

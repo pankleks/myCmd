@@ -184,7 +184,7 @@
       (document.activeElement === document.body
         ? null
         : document.activeElement);
-    if (next && !container.contains(next)) expanded = false;
+    if (next && container && !container.contains(next)) expanded = false;
   }}
 >
   <input

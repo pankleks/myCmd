@@ -103,11 +103,10 @@ it('requires explicit host-key confirmation before retrying with trust', async (
     expect(target.textContent).toContain('SHA256:verified');
   });
   expect(connected).not.toHaveBeenCalled();
-  expect(target.querySelector('fieldset')!.disabled).toBe(true);
   expect(api.connectSftp).toHaveBeenCalledTimes(1);
   // A second Enter lands on Back, not on Trust, and the form makes room.
   expect(document.activeElement?.textContent).toBe('Back');
-  expect(target.querySelector('fieldset')!.hidden).toBe(true);
+  expect(target.querySelector('fieldset')).toBeNull();
   submit();
   await vi.waitFor(() => expect(connected).toHaveBeenCalledOnce());
   expect(api.connectSftp).toHaveBeenLastCalledWith(
@@ -129,7 +128,6 @@ it('returns from an untrusted host key to the filled-in form', async () => {
   flushSync();
   expect(target.textContent).not.toContain('SHA256:unknown');
   expect(labelInput('Host').value).toBe('server');
-  expect(target.querySelector('fieldset')!.hidden).toBe(false);
   expect(api.connectSftp).toHaveBeenCalledTimes(1);
 });
 

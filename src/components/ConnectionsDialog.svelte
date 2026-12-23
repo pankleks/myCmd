@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
+  import Dialog from './Dialog.svelte';
   import { api, errorMessage } from '../filesystem/api';
   import { preferences, scheduleSave } from '../state/preferences.svelte';
   import type {
@@ -21,8 +22,8 @@
     ondisconnected: (id: string) => Promise<void>;
     onclose: () => void;
   } = $props();
-  let dialog: HTMLDialogElement;
   let backButton = $state<HTMLButtonElement>();
+  let submitButton = $state<HTMLButtonElement>();
   let selected = $state('');
   let id = $state<string>(crypto.randomUUID());
   let name = $state('');
@@ -35,7 +36,8 @@
   let password = $state('');
   let passphrase = $state('');
   let remember = $state(true);
-  let busy = $state(false);
+  let activity = $state<'connect' | 'disconnect'>();
+  let busy = $derived(!!activity);
   let fingerprint = $state('');
   let error = $state('');
   let disposed = false;
@@ -60,8 +62,6 @@
   }
   onMount(() => {
     select(initialId ?? '');
-    dialog.showModal();
-    dialog.querySelector<HTMLElement>('select')?.focus();
   });
   // Enter pressed twice on Connect must not trust a key nobody has read.
   $effect(() => {
@@ -71,7 +71,7 @@
     fingerprint = '';
     error = '';
     await tick();
-    dialog.querySelector<HTMLElement>('[type="submit"]')?.focus();
+    submitButton?.focus();
   }
   onDestroy(() => {
     disposed = true;
@@ -81,7 +81,7 @@
 
   async function connect(trust = false) {
     if (busy) return;
-    busy = true;
+    activity = 'connect';
     error = '';
     const profile: SftpProfile = {
       id,
@@ -123,7 +123,7 @@
     } catch (cause) {
       if (!disposed) error = errorMessage(cause);
     } finally {
-      if (!disposed) busy = false;
+      if (!disposed) activity = undefined;
     }
   }
   // Removes the saved details only; an open connection stays open.
@@ -137,7 +137,7 @@
   }
   async function disconnect() {
     if (!selected || busy) return;
-    busy = true;
+    activity = 'disconnect';
     error = '';
     try {
       await api.disconnectSftp(selected);
@@ -145,30 +145,33 @@
     } catch (cause) {
       if (!disposed) error = errorMessage(cause);
     } finally {
-      if (!disposed) busy = false;
+      if (!disposed) activity = undefined;
     }
   }
 </script>
 
-<dialog
-  bind:this={dialog}
-  class="connections-dialog dialog-md"
-  aria-labelledby="connections-title"
-  oncancel={(event) => {
-    event.preventDefault();
+<Dialog
+  title={fingerprint ? 'Unknown server host key' : 'SFTP connections'}
+  size="md"
+  {error}
+  status={activity === 'connect'
+    ? 'Connecting… A network request times out after 15 seconds.'
+    : activity === 'disconnect'
+      ? 'Disconnecting…'
+      : ''}
+  onsubmit={() => void connect(!!fingerprint)}
+  onclose={() => {
     if (!busy) onclose();
   }}
 >
-  <form
-    onsubmit={(event) => {
-      event.preventDefault();
-      void connect(!!fingerprint);
-    }}
-  >
-    <h2 id="connections-title">
-      {fingerprint ? 'Unknown server host key' : 'SFTP connections'}
-    </h2>
-    <fieldset disabled={busy || !!fingerprint} hidden={!!fingerprint}>
+  {#if fingerprint}
+    <p>
+      The key offered by {host.trim()}:{port} is not known. Verify this fingerprint
+      with the server administrator before trusting the server:
+    </p>
+    <p class="path">{fingerprint}</p>
+  {:else}
+    <fieldset disabled={busy}>
       <label
         >Saved connection<select
           value={selected}
@@ -218,6 +221,7 @@
       <label
         >Starting folder<input
           bind:value={directory}
+          class="path"
           placeholder="Server home folder"
           autocomplete="off"
           spellcheck="false"
@@ -234,6 +238,7 @@
         <label
           >Private key path<input
             bind:value={keyPath}
+            class="path"
             required
             autocomplete="off"
             spellcheck="false"
@@ -261,54 +266,40 @@
         (never passwords or passphrases)</label
       >
     </fieldset>
-    {#if fingerprint}
-      <p>
-        The key offered by {host.trim()}:{port} is not known. Verify this fingerprint
-        with the server administrator before trusting the server:
-      </p>
-      <code>{fingerprint}</code>
-    {:else}
-      <p class="hint">
-        Uses SSH host keys from ~/.ssh/known_hosts and keys trusted in myCmd.
-        SSH config aliases, ProxyJump, and automatic key-file discovery are not
-        applied; enter the resolved host, user, and key path.
-      </p>
-    {/if}
-    {#if error}<p class="danger-text" role="alert">{error}</p>{/if}
-    {#if busy}<p role="status">
-        Connecting… Individual network requests time out after 15 seconds.
-      </p>{/if}
-    <div class="dialog-actions">
-      {#if fingerprint}<button
+    <p class="hint">
+      Uses SSH host keys from ~/.ssh/known_hosts and keys trusted in myCmd. SSH
+      config aliases, ProxyJump, and automatic key-file discovery are not
+      applied; enter the resolved host, user, and key path.
+    </p>
+  {/if}
+  {#snippet actions()}
+    {#if fingerprint}<button
+        type="button"
+        disabled={busy}
+        bind:this={backButton}
+        onclick={back}>Back</button
+      >{:else}{#if selected}<button
           type="button"
+          class="forget"
           disabled={busy}
-          bind:this={backButton}
-          onclick={back}>Back</button
-        >{:else}{#if selected}<button
-            type="button"
-            class="forget"
-            disabled={busy}
-            title="Remove the saved connection details"
-            onclick={forget}>Forget</button
-          ><button type="button" disabled={busy} onclick={disconnect}
-            >Disconnect</button
-          >{/if}
-        <button type="button" disabled={busy} onclick={onclose}>Cancel</button
+          title="Remove the saved connection details"
+          onclick={forget}>Forget</button
+        ><button type="button" disabled={busy} onclick={disconnect}
+          >Disconnect</button
         >{/if}
-      <button type="submit" class="primary" disabled={busy}
-        >{fingerprint ? 'Trust and connect' : 'Connect'}</button
-      >
-    </div>
-  </form>
-</dialog>
+      <button type="button" disabled={busy} onclick={onclose}>Cancel</button
+      >{/if}
+    <button
+      type="submit"
+      class="primary"
+      disabled={busy}
+      bind:this={submitButton}
+      >{fingerprint ? 'Trust and connect' : 'Connect'}</button
+    >
+  {/snippet}
+</Dialog>
 
 <style>
-  fieldset {
-    border: 0;
-    padding: 0;
-    margin: 0;
-    min-width: 0;
-  }
   .host-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 90px;
@@ -317,16 +308,8 @@
   .host-row label {
     margin-top: 0;
   }
-  select {
-    width: 100%;
-  }
   /* Keep Forget away from Connect: it sits on the left of the action row. */
   .forget {
     margin-right: auto;
-  }
-  code {
-    display: block;
-    overflow-wrap: anywhere;
-    font-family: var(--font-mono);
   }
 </style>

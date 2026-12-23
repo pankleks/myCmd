@@ -12,6 +12,9 @@
 
 ### Interface
 
+- All dialogs share one layout: title, scrolling content, and a button bar that stays visible in small windows. The buttons of Connections, Properties and Search could be cut off before.
+- Messages and errors in dialogs appear next to the buttons, controls have one height, and paths use the monospace font everywhere.
+- Disconnecting from an SFTP server no longer says "Connecting…".
 - Enter confirms deleting to the Recycle Bin/Trash (F8). Permanent deletion still starts on Cancel.
 
 ## [0.2.27] - 2026-12-14

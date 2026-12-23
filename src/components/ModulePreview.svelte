@@ -307,7 +307,7 @@
     font-size: 20px;
     overflow-wrap: anywhere;
   }
-  /* The app's section heading style (see .sectioned h3). */
+  /* The app's section heading style (see .dialog-body h3). */
   h4 {
     margin: 24px 0 8px;
     color: var(--text-muted);

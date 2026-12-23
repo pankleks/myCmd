@@ -1,8 +1,7 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import Dialog from './Dialog.svelte';
   import { trashName } from '../utils/format';
   let { onclose }: { onclose: () => void } = $props();
-  let dialog: HTMLDialogElement;
   const shortcuts = [
     ['F1', 'Keyboard shortcuts'],
     ['F2', 'Rename selected item'],
@@ -81,21 +80,11 @@
       'Enter / run command in active local folder',
     ],
   ];
-  onMount(() => dialog.showModal());
 </script>
 
-<dialog
-  class="shortcuts-dialog dialog-lg"
-  aria-labelledby="shortcuts-title"
-  bind:this={dialog}
-  oncancel={(event) => {
-    event.preventDefault();
-    onclose();
-  }}
->
-  <h2 id="shortcuts-title">Keyboard shortcuts</h2>
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex (the list scrolls with the keyboard) -->
-  <div class="shortcuts-list" tabindex="0">
+<Dialog title="Keyboard shortcuts" size="lg" {onclose}>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (focus here lets the keyboard scroll the dialog) -->
+  <div class="shortcuts-list" tabindex="0" data-autofocus>
     <table>
       <tbody
         >{#each shortcuts as [key, description]}<tr
@@ -104,7 +93,7 @@
       >
     </table>
   </div>
-  <div class="dialog-actions">
-    <button class="primary" onclick={onclose}>Close</button>
-  </div>
-</dialog>
+  {#snippet actions()}
+    <button type="button" class="primary" onclick={onclose}>Close</button>
+  {/snippet}
+</Dialog>
