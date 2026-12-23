@@ -54,6 +54,8 @@ export interface Conflict {
   operationId: string;
   source: FileEntry;
   destination: FileEntry;
+  /** This operation wrote the destination, e.g. two sources with one name. */
+  sameOperation?: boolean;
 }
 export interface Resolution {
   action: 'skip' | 'rename' | 'overwrite' | 'cancel';

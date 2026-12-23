@@ -535,7 +535,7 @@ pub async fn open_file(path: String) -> Result<()> {
     blocking("io_error", move || {
         let p = filesystem::absolute(std::path::Path::new(&path))?;
         if p.is_file() {
-            match launch_action(&p, &config::load().launch.for_current_os()) {
+            match launch_action(&p, &config::launch_rules()) {
                 LaunchAction::Ignore => return Ok(()),
                 LaunchAction::RunInTerminal => return launch_in_terminal(&p),
                 LaunchAction::Open => {}

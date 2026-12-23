@@ -24,7 +24,11 @@ function entry(name: string, type: FileEntry['type'] = 'directory'): FileEntry {
   };
 }
 
-function show(entries: FileEntry[], action: Action = 'compress') {
+function show(
+  entries: FileEntry[],
+  action: Action = 'compress',
+  permanent = false,
+) {
   component = mount(OperationDialog, {
     target,
     props: {
@@ -32,7 +36,7 @@ function show(entries: FileEntry[], action: Action = 'compress') {
       entries,
       parent: '/source',
       destination: '/target',
-      permanent: false,
+      permanent,
       onsubmit: submit,
       onclose: close,
     },
@@ -175,3 +179,16 @@ it('selects only the base name when renaming a file', async () => {
   const input = target.querySelector('input')!;
   expect([input.selectionStart, input.selectionEnd]).toEqual([0, 9]);
 });
+
+it.each([
+  [false, true],
+  [true, false],
+])(
+  'focuses the confirm button for delete (permanent: %s): %s',
+  async (permanent, focused) => {
+    show([entry('Old')], 'delete', permanent);
+    await tick();
+    const confirm = target.querySelector('[type="submit"]');
+    expect(document.activeElement === confirm).toBe(focused);
+  },
+);

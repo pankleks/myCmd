@@ -326,7 +326,7 @@ impl Worker {
             let mut skip = false;
             while let Some(existing) = destination_entry(sftp, &target, upload)? {
                 self.check()?;
-                let answer = self.ask_entries(node.entry.clone(), existing.clone())?;
+                let answer = self.ask_entries(node.entry.clone(), existing.clone(), false)?;
                 match answer.action.as_str() {
                     "skip" => {
                         skip = true;

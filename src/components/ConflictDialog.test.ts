@@ -78,3 +78,23 @@ it('shows a failed answer without an "Error:" prefix', async () => {
     );
   });
 });
+
+it('warns when overwriting would lose an item of the same operation', async () => {
+  const warning = 'This operation has just written this item';
+  expect(target.textContent).not.toContain(warning);
+  await unmount(component);
+  component = mount(ConflictDialog, {
+    target,
+    props: {
+      conflict: {
+        operationId: 'op',
+        source: entry('/c/a.txt'),
+        destination: entry('/b/a.txt'),
+        sameOperation: true,
+      },
+      onresolve: resolve,
+    },
+  });
+  flushSync();
+  expect(target.textContent).toContain(warning);
+});

@@ -1450,7 +1450,11 @@
     onsubmit={submit}
     onclose={closeDialog}
   />{/if}
-{#if conflict}<ConflictDialog {conflict} onresolve={resolve} />{/if}
+<!-- Keyed: a typed name or a ticked box belongs to one conflict only. -->
+{#if conflict}{#key conflict}<ConflictDialog
+      {conflict}
+      onresolve={resolve}
+    />{/key}{/if}
 {#if selectionDialog}<GlobSelectionDialog
     mode={selectionDialog.mode}
     onsubmit={applyGlobSelection}

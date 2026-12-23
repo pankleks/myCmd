@@ -52,6 +52,10 @@
   >
     <h2 id="conflict-title">Item already exists</h2>
     <p class="conflict-path">{conflict.destination.path}</p>
+    {#if conflict.sameOperation}<p class="danger-text">
+        This operation has just written this item. Overwriting replaces it with
+        the next item of the same name.
+      </p>{/if}
     <dl>
       <dt>Source</dt>
       <dd>

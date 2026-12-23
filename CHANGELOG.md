@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixes
+
+- Copying or moving several items with the same name, for example from search results, no longer loses items with "Overwrite" for all: myCmd asks again before replacing an item the same operation has just written.
+- A settings file that cannot be read is kept as `config.json.corrupt` instead of being replaced by default settings. A file that breaks while myCmd runs is left alone, and settings are not saved until it is fixed.
+- Deleting from a ZIP archive keeps its symbolic links and folder entries; links became text files before.
+- SFTP: an unknown server key is shown on its own page with Back focused, so pressing Enter twice no longer trusts a key that was not visible.
+- A name typed for one conflict is no longer kept for the next one.
+
+### Interface
+
+- Enter confirms deleting to the Recycle Bin/Trash (F8). Permanent deletion still starts on Cancel.
+
 ## [0.2.27] - 2026-12-14
 
 - A path pasted into the location bar whose file does not exist opens the folder, with nothing selected. A missing folder (or a path ending with `/` or `\`) still shows an error.

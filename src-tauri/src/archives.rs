@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, fs::File, path::Path};
 
 const MAX_ENTRIES: usize = 100_000;
 const MAX_UNPACKED_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+const MAX_LINK_TARGET_BYTES: u64 = 64 * 1024;
 
 struct CheckedReader<'a> {
     reader: &'a mut dyn std::io::Read,
@@ -84,11 +85,43 @@ pub fn delete_selected(
         for i in 0..archive.len() {
             check()?;
             let entry = archive.by_index_raw(i).map_err(|e| error(e.to_string()))?;
-            if keep(entry.name())? {
+            if !keep(entry.name())? {
+                continue;
+            }
+            if !entry.is_symlink() && !entry.is_dir() {
                 writer
                     .raw_copy_file(entry)
                     .map_err(|e| error(e.to_string()))?;
+                continue;
             }
+            // A raw copy marks every entry as a regular file, which turns
+            // links into text files: write links and folders again instead.
+            let name = entry.name().to_owned();
+            let link = entry.is_symlink();
+            let mut options = zip::write::SimpleFileOptions::default();
+            if let Some(mode) = entry.unix_mode() {
+                options = options.unix_permissions(mode);
+            }
+            if let Some(modified) = entry.last_modified().filter(|time| time.is_valid()) {
+                options = options.last_modified_time(modified);
+            }
+            drop(entry);
+            if link {
+                let mut target = String::new();
+                let entry = archive.by_index(i).map_err(|e| error(e.to_string()))?;
+                if entry.size() > MAX_LINK_TARGET_BYTES {
+                    return Err(error(format!("Invalid symbolic link: {name}")));
+                }
+                std::io::Read::read_to_string(
+                    &mut std::io::Read::take(entry, MAX_LINK_TARGET_BYTES),
+                    &mut target,
+                )
+                .map_err(|e| error(e.to_string()))?;
+                writer.add_symlink(name, target, options)
+            } else {
+                writer.add_directory(name, options)
+            }
+            .map_err(|e| error(e.to_string()))?;
         }
         writer.finish().map_err(|e| error(e.to_string()))?;
         // Validate retained members before committing the replacement.
@@ -553,6 +586,48 @@ mod tests {
             reader.read_file("gulpfile.js").unwrap(),
             b"selected contents"
         );
+    }
+    #[test]
+    fn deleting_from_a_zip_keeps_links_folders_and_file_modes() {
+        use std::io::{Read, Write};
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("links.zip");
+        let mut writer = zip::ZipWriter::new(File::create(&path).unwrap());
+        let time = zip::DateTime::from_date_and_time(2024, 5, 6, 7, 8, 10).unwrap();
+        let options = |mode| {
+            zip::write::SimpleFileOptions::default()
+                .unix_permissions(mode)
+                .last_modified_time(time)
+        };
+        writer.start_file("remove.txt", options(0o644)).unwrap();
+        writer.add_directory("lib/", options(0o750)).unwrap();
+        writer.start_file("lib/run.sh", options(0o755)).unwrap();
+        writer.write_all(b"#!/bin/sh").unwrap();
+        writer
+            .add_symlink("lib/libż.so", "../żródło.so.1", options(0o777))
+            .unwrap();
+        writer.finish().unwrap();
+        let entries = || {
+            let mut archive = zip::ZipArchive::new(File::open(&path).unwrap()).unwrap();
+            (0..archive.len())
+                .map(|i| {
+                    let mut entry = archive.by_index(i).unwrap();
+                    let mut content = String::new();
+                    entry.read_to_string(&mut content).unwrap();
+                    let time = entry.last_modified().unwrap();
+                    (
+                        entry.name().to_owned(),
+                        entry.unix_mode(),
+                        time.to_string(),
+                        content,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let before = entries();
+        assert_eq!(before[3].1, Some(0o120777));
+        delete_selected(&path, "", &["remove.txt".into()], || Ok(())).unwrap();
+        assert_eq!(entries(), before[1..]);
     }
     #[test]
     fn unsafe_members_block_only_selections_that_contain_them() {

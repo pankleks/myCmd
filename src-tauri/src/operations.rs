@@ -4,7 +4,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -100,6 +100,9 @@ struct Conflict {
     operation_id: String,
     source: Entry,
     destination: Entry,
+    /// This operation wrote the destination: overwriting loses an item just
+    /// copied or moved, so "overwrite all" does not answer it.
+    same_operation: bool,
 }
 struct Control {
     cancel: AtomicBool,
@@ -126,6 +129,7 @@ impl Manager {
                 app: Some(app.clone()),
                 control,
                 policy: None,
+                written: None,
                 last_emit: Instant::now(),
                 progress: Progress {
                     operation_id: operation_id.clone(),
@@ -205,6 +209,9 @@ struct Worker {
     control: Arc<Control>,
     progress: Progress,
     policy: Option<Resolution>,
+    /// Items this batch wrote (see `written_key`), kept only when several
+    /// sources share a name and could therefore overwrite each other.
+    written: Option<HashSet<PathBuf>>,
     last_emit: Instant,
 }
 impl Worker {
@@ -291,20 +298,37 @@ impl Worker {
         }
         Ok(total)
     }
-    fn ask(&mut self, source: &Path, destination: &Path) -> Result<Resolution> {
-        if let Some(p) = &self.policy {
-            return Ok(p.clone());
-        }
-        self.ask_entries(filesystem::entry(source)?, filesystem::entry(destination)?)
+    fn standing_answer(&self, same_operation: bool) -> Option<Resolution> {
+        self.policy
+            .clone()
+            .filter(|policy| !(same_operation && policy.action == "overwrite"))
     }
-    fn ask_entries(&mut self, source: Entry, destination: Entry) -> Result<Resolution> {
-        if let Some(p) = &self.policy {
-            return Ok(p.clone());
+    fn ask(&mut self, source: &Path, destination: &Path) -> Result<Resolution> {
+        // Merging into a folder this batch wrote loses nothing; its files ask.
+        let same_operation = self.wrote(destination) && !source.is_dir();
+        if let Some(answer) = self.standing_answer(same_operation) {
+            return Ok(answer);
+        }
+        self.ask_entries(
+            filesystem::entry(source)?,
+            filesystem::entry(destination)?,
+            same_operation,
+        )
+    }
+    fn ask_entries(
+        &mut self,
+        source: Entry,
+        destination: Entry,
+        same_operation: bool,
+    ) -> Result<Resolution> {
+        if let Some(answer) = self.standing_answer(same_operation) {
+            return Ok(answer);
         }
         let conflict = Conflict {
             operation_id: self.progress.operation_id.clone(),
             source,
             destination,
+            same_operation,
         };
         let (tx, rx) = mpsc::channel();
         *self.control.answer.lock().unwrap() = Some(tx);
@@ -327,6 +351,17 @@ impl Worker {
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(_) => return Err(FsError::new("cancelled", "Conflict closed")),
             }
+        }
+    }
+    fn wrote(&self, path: &Path) -> bool {
+        self.written.as_ref().is_some_and(|written| {
+            // A folder moved with one rename is recorded, not its contents.
+            written_key(path).ancestors().any(|p| written.contains(p))
+        })
+    }
+    fn record_written(&mut self, path: &Path) {
+        if let Some(written) = &mut self.written {
+            written.insert(written_key(path));
         }
     }
     /// `measured` is the source size when the caller already walked it.
@@ -474,6 +509,7 @@ impl Worker {
             self.check()?;
             match rename_noreplace(source, &target) {
                 Ok(()) => {
+                    self.record_written(&target);
                     self.record_progress(&target, n.0, n.1);
                     return Ok(TransferStep::Finished(Some(target)));
                 }
@@ -484,6 +520,7 @@ impl Worker {
         if meta.is_dir() {
             if !overwrite {
                 fs::create_dir(&target).map_err(|e| FsError::io(e, &target))?;
+                self.record_written(&target);
             }
             return Ok(TransferStep::Directory(Box::new(DirectoryTransfer {
                 source: source.to_owned(),
@@ -562,6 +599,7 @@ impl Worker {
         if moving && meta.is_symlink() {
             remove_leaf(source)?;
         }
+        self.record_written(&target);
         self.record_progress(source, 0, 1);
         Ok(TransferStep::Finished(Some(target)))
     }
@@ -970,6 +1008,14 @@ impl Worker {
             ));
         }
         let sources = normalize_sources(sources)?;
+        // Search results can hold the same name from several folders.
+        let mut names = HashSet::new();
+        if !sources
+            .iter()
+            .all(|p| names.insert(written_key(Path::new(p.file_name().unwrap()))))
+        {
+            self.written = Some(HashSet::new());
+        }
         let mut measured = Vec::with_capacity(sources.len());
         for p in &sources {
             let m = fs::symlink_metadata(p).map_err(|e| FsError::io(e, p))?;
@@ -995,6 +1041,11 @@ impl Worker {
         }
         Ok(())
     }
+}
+/// Ignores case, as Windows, macOS and FAT do. Elsewhere this can only cause
+/// one more question, never a lost item.
+fn written_key(path: &Path) -> PathBuf {
+    PathBuf::from(path.to_string_lossy().to_lowercase())
 }
 fn zip_name(name: &str) -> Result<String> {
     filesystem::validate_name(name)?;
@@ -2438,6 +2489,7 @@ mod tests {
                 name: None,
                 apply_to_all: true,
             }),
+            written: None,
             last_emit: Instant::now(),
             progress: Progress {
                 operation_id: "test".into(),
@@ -2554,6 +2606,60 @@ mod tests {
                 assert_eq!(fs::read(destination.join("item (1)")).unwrap(), b"new");
             }
             assert_eq!(fs::read(&source).unwrap(), b"new");
+        }
+    }
+    #[test]
+    fn overwrite_all_never_replaces_an_item_of_the_same_batch() {
+        // A plain file, one inside a folder moved with a single rename, and
+        // names that differ only by case.
+        for (first, second) in [
+            ("a/x.txt", "b/x.txt"),
+            ("a/src/x.txt", "b/src/x.txt"),
+            ("a/x.txt", "b/X.txt"),
+        ] {
+            for moving in [true, false] {
+                let temp = tempfile::tempdir().unwrap();
+                let out = temp.path().join("out");
+                let item = |path: &str| temp.path().join(path);
+                let top = |path: &str| {
+                    let mut parts = Path::new(path).components();
+                    let folder = temp.path().join(parts.next().unwrap());
+                    folder.join(parts.next().unwrap())
+                };
+                fs::create_dir(&out).unwrap();
+                for path in [first, second] {
+                    fs::create_dir_all(item(path).parent().unwrap()).unwrap();
+                    fs::write(item(path), path).unwrap();
+                }
+                // Present before the batch: "overwrite all" still applies.
+                fs::write(item("a/old.txt"), "new").unwrap();
+                fs::write(out.join("old.txt"), "old").unwrap();
+                let sources = vec![item("a/old.txt"), top(first), top(second)];
+                let operation = |sources| {
+                    let destination = out.clone();
+                    if moving {
+                        Operation::Move {
+                            sources,
+                            destination,
+                        }
+                    } else {
+                        Operation::Copy {
+                            sources,
+                            destination,
+                        }
+                    }
+                };
+                let result = worker("overwrite").run(operation(sources));
+                assert_eq!(fs::read(out.join("old.txt")).unwrap(), b"new");
+                let written = out.join(Path::new(first).strip_prefix("a").unwrap());
+                assert_eq!(fs::read_to_string(&written).unwrap(), first);
+                if first.to_lowercase()[1..] == second[1..] {
+                    // No event receiver here, so having to ask is an error.
+                    assert_eq!(result.unwrap_err().code, "io_error");
+                    assert_eq!(fs::read_to_string(item(second)).unwrap(), second);
+                    worker("rename").run(operation(vec![top(second)])).unwrap();
+                }
+            }
         }
     }
     #[test]

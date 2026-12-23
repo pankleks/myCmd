@@ -77,6 +77,10 @@
     }
     dialog.showModal();
     void tick().then(() => {
+      // Enter confirms a delete that can be undone; a permanent one keeps the
+      // browser's default focus on Cancel.
+      if (action === 'delete' && !permanent)
+        dialog?.querySelector<HTMLElement>('[type="submit"]')?.focus();
       const input = dialog?.querySelector('input');
       if (!input) return;
       // Rename selects the base name only, as file managers do.

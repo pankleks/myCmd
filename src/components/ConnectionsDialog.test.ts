@@ -105,11 +105,32 @@ it('requires explicit host-key confirmation before retrying with trust', async (
   expect(connected).not.toHaveBeenCalled();
   expect(target.querySelector('fieldset')!.disabled).toBe(true);
   expect(api.connectSftp).toHaveBeenCalledTimes(1);
+  // A second Enter lands on Back, not on Trust, and the form makes room.
+  expect(document.activeElement?.textContent).toBe('Back');
+  expect(target.querySelector('fieldset')!.hidden).toBe(true);
   submit();
   await vi.waitFor(() => expect(connected).toHaveBeenCalledOnce());
   expect(api.connectSftp).toHaveBeenLastCalledWith(
     expect.objectContaining({ trustFingerprint: 'SHA256:verified' }),
   );
+});
+
+it('returns from an untrusted host key to the filled-in form', async () => {
+  vi.mocked(api.connectSftp).mockResolvedValueOnce({
+    status: 'hostKey',
+    fingerprint: 'SHA256:unknown',
+  });
+  submit();
+  await vi.waitFor(() => {
+    flushSync();
+    expect(document.activeElement?.textContent).toBe('Back');
+  });
+  (document.activeElement as HTMLButtonElement).click();
+  flushSync();
+  expect(target.textContent).not.toContain('SHA256:unknown');
+  expect(labelInput('Host').value).toBe('server');
+  expect(target.querySelector('fieldset')!.hidden).toBe(false);
+  expect(api.connectSftp).toHaveBeenCalledTimes(1);
 });
 
 it('does not save passwords or passphrases in remembered profiles', async () => {

@@ -385,12 +385,21 @@ pub fn config_path() -> PathBuf {
     config_dir().join(CONFIG_FILE_NAME)
 }
 
+/// The saved settings, or defaults when there is no file yet. Any other failure
+/// is an error: defaults must never replace settings that are still on disk.
+fn read(path: &Path) -> std::result::Result<AppConfig, String> {
+    match fs::read_to_string(path) {
+        Ok(contents) => serde_json::from_str(&contents).map_err(|error| error.to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(AppConfig::default()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// Loads the settings at startup. An unreadable file is set aside, so the next
+/// save can write a new one.
 pub fn load_from(path: &Path) -> AppConfig {
-    let Ok(contents) = fs::read_to_string(path) else {
-        return AppConfig::default();
-    };
-    serde_json::from_str::<AppConfig>(&contents).unwrap_or_else(|error| {
-        // The next save writes defaults; keep the user's (possibly hand-edited) file.
+    read(path).unwrap_or_else(|error| {
+        // Keep the user's (possibly hand-edited) file.
         let backup = corrupt_backup_path(path);
         let notice = match fs::rename(path, &backup) {
             Ok(()) => format!(
@@ -398,7 +407,7 @@ pub fn load_from(path: &Path) -> AppConfig {
                 backup.display()
             ),
             Err(_) => format!(
-                "The settings file {} could not be read ({error}). Default settings are used.",
+                "The settings file {} could not be read ({error}). Default settings are used, and changes are not saved until the file is fixed or removed.",
                 path.display()
             ),
         };
@@ -440,12 +449,35 @@ pub fn load() -> AppConfig {
     load_from(&config_path())
 }
 
+/// The launch rules in the file now, so hand edits apply without a restart.
+/// While the file is broken (for example half edited) the defaults apply.
+pub fn launch_rules() -> LaunchRules {
+    read(&config_path())
+        .unwrap_or_default()
+        .launch
+        .for_current_os()
+}
+
 pub fn save(config: &AppConfig) -> Result<()> {
+    save_over(&config_path(), config)
+}
+
+fn save_over(path: &Path, config: &AppConfig) -> Result<()> {
     let mut incoming = config.sanitized();
     // The UI has no editor for launch rules; preserve hand-edited per-OS
-    // rules so a settings save never wipes config.json changes.
-    incoming.launch = load().sanitized().launch;
-    save_to(&config_path(), &incoming)
+    // rules so a settings save never wipes config.json changes. A file that
+    // cannot be read now may hold such edits: leave it alone.
+    let current = read(path).map_err(|error| {
+        FsError::new(
+            "config_unreadable",
+            format!(
+                "Settings were not saved: {} could not be read ({error})",
+                path.display()
+            ),
+        )
+    })?;
+    incoming.launch = current.sanitized().launch;
+    save_to(path, &incoming)
 }
 
 #[cfg(test)]
@@ -476,6 +508,33 @@ mod tests {
             fs::read_to_string(corrupt_backup_path(&path)).expect("backup"),
             broken
         );
+    }
+
+    #[test]
+    fn unreadable_file_is_kept_and_reported_like_a_corrupt_one() {
+        let (_dir, path) = temp_path("config.json");
+        let latin1 = b"{\"leftPath\": \"/caf\xe9\"}";
+        fs::write(&path, latin1).expect("write fixture");
+        assert!(read(&path).is_err());
+        assert_eq!(load_from(&path), AppConfig::default());
+        assert_eq!(fs::read(corrupt_backup_path(&path)).unwrap(), latin1);
+    }
+
+    #[test]
+    fn saving_keeps_launch_rules_and_never_replaces_a_broken_file() {
+        let (_dir, path) = temp_path("config.json");
+        let rules = r#"{"launch":{"linux":{"ignore":["exe","dll"]}}}"#;
+        fs::write(&path, rules).unwrap();
+        save_over(&path, &AppConfig::default()).unwrap();
+        let ignored = read(&path).unwrap().launch.linux.unwrap().ignore;
+        assert_eq!(ignored, ["exe", "dll"]);
+
+        let half_edited = r#"{"launch":{"linux":{"ignore":["exe",]}}}"#;
+        fs::write(&path, half_edited).unwrap();
+        let error = save_over(&path, &AppConfig::default()).unwrap_err();
+        assert_eq!(error.code, "config_unreadable");
+        assert_eq!(fs::read_to_string(&path).unwrap(), half_edited);
+        assert!(!corrupt_backup_path(&path).exists());
     }
 
     #[test]

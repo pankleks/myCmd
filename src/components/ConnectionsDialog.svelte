@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { api, errorMessage } from '../filesystem/api';
   import { preferences, scheduleSave } from '../state/preferences.svelte';
   import type {
@@ -22,6 +22,7 @@
     onclose: () => void;
   } = $props();
   let dialog: HTMLDialogElement;
+  let backButton = $state<HTMLButtonElement>();
   let selected = $state('');
   let id = $state<string>(crypto.randomUUID());
   let name = $state('');
@@ -62,6 +63,16 @@
     dialog.showModal();
     dialog.querySelector<HTMLElement>('select')?.focus();
   });
+  // Enter pressed twice on Connect must not trust a key nobody has read.
+  $effect(() => {
+    if (fingerprint && !busy) backButton?.focus();
+  });
+  async function back() {
+    fingerprint = '';
+    error = '';
+    await tick();
+    dialog.querySelector<HTMLElement>('[type="submit"]')?.focus();
+  }
   onDestroy(() => {
     disposed = true;
     password = '';
@@ -154,8 +165,10 @@
       void connect(!!fingerprint);
     }}
   >
-    <h2 id="connections-title">SFTP connections</h2>
-    <fieldset disabled={busy || !!fingerprint}>
+    <h2 id="connections-title">
+      {fingerprint ? 'Unknown server host key' : 'SFTP connections'}
+    </h2>
+    <fieldset disabled={busy || !!fingerprint} hidden={!!fingerprint}>
       <label
         >Saved connection<select
           value={selected}
@@ -248,45 +261,40 @@
         (never passwords or passphrases)</label
       >
     </fieldset>
-    <p class="hint">
-      Uses SSH host keys from ~/.ssh/known_hosts and keys trusted in myCmd. SSH
-      config aliases, ProxyJump, and automatic key-file discovery are not
-      applied; enter the resolved host, user, and key path.
-    </p>
     {#if fingerprint}
-      <section aria-label="Verify server host key">
-        <h3>Unknown server host key</h3>
-        <p>
-          Verify this fingerprint with the server administrator before trusting
-          this server:
-        </p>
-        <code>{fingerprint}</code>
-        <button
-          type="button"
-          disabled={busy}
-          onclick={() => {
-            fingerprint = '';
-          }}>Back</button
-        >
-      </section>
+      <p>
+        The key offered by {host.trim()}:{port} is not known. Verify this fingerprint
+        with the server administrator before trusting the server:
+      </p>
+      <code>{fingerprint}</code>
+    {:else}
+      <p class="hint">
+        Uses SSH host keys from ~/.ssh/known_hosts and keys trusted in myCmd.
+        SSH config aliases, ProxyJump, and automatic key-file discovery are not
+        applied; enter the resolved host, user, and key path.
+      </p>
     {/if}
     {#if error}<p class="danger-text" role="alert">{error}</p>{/if}
     {#if busy}<p role="status">
         Connecting… Individual network requests time out after 15 seconds.
       </p>{/if}
     <div class="dialog-actions">
-      {#if selected}<button
+      {#if fingerprint}<button
           type="button"
-          class="forget"
-          disabled={busy || !!fingerprint}
-          title="Remove the saved connection details"
-          onclick={forget}>Forget</button
-        ><button
-          type="button"
-          disabled={busy || !!fingerprint}
-          onclick={disconnect}>Disconnect</button
+          disabled={busy}
+          bind:this={backButton}
+          onclick={back}>Back</button
+        >{:else}{#if selected}<button
+            type="button"
+            class="forget"
+            disabled={busy}
+            title="Remove the saved connection details"
+            onclick={forget}>Forget</button
+          ><button type="button" disabled={busy} onclick={disconnect}
+            >Disconnect</button
+          >{/if}
+        <button type="button" disabled={busy} onclick={onclose}>Cancel</button
         >{/if}
-      <button type="button" disabled={busy} onclick={onclose}>Cancel</button>
       <button type="submit" class="primary" disabled={busy}
         >{fingerprint ? 'Trust and connect' : 'Connect'}</button
       >
@@ -319,6 +327,6 @@
   code {
     display: block;
     overflow-wrap: anywhere;
-    margin-bottom: 12px;
+    font-family: var(--font-mono);
   }
 </style>
