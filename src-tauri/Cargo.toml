@@ -20,6 +20,7 @@ dirs = "6"
 open = "5"
 same-file = "1"
 filetime = "0.2"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 imagesize = "0.15"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
 gif = { version = "0.14", default-features = false, features = ["std"] }

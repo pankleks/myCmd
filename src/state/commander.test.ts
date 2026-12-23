@@ -18,6 +18,7 @@ import {
   load,
   matchQuickFind,
   measureDirectory,
+  navigating,
   open,
   openLocation,
   quickFindAppend,
@@ -247,6 +248,32 @@ describe('reload cursor', () => {
     });
     await load(p);
     expect(rows(p)[p.cursor].name).toBe('a');
+  });
+
+  it('keeps a cursor moved during the refresh, and the rows usable', async () => {
+    const p = panel();
+    p.entries = ['a', 'b', 'c'].map((name) => entry(name));
+    p.cursor = 1;
+    let finish!: (listing: Listing) => void;
+    vi.mocked(api.list).mockReturnValue(
+      new Promise((resolve) => (finish = resolve)),
+    );
+    const refresh = load(p);
+    expect(p.loading).toBe(true);
+    expect(navigating(p)).toBe(false);
+    p.cursor = 3; // 'c'
+    finish({
+      path: '/home',
+      parent: '/',
+      entries: ['a', 'aa', 'b', 'c'].map((name) => entry(name)),
+    });
+    await refresh;
+    expect(rows(p)[p.cursor].name).toBe('c');
+
+    const away = load(p, '/elsewhere');
+    expect(navigating(p)).toBe(true);
+    finish({ path: '/elsewhere', entries: [] });
+    await away;
   });
 });
 

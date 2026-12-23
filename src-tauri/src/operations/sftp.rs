@@ -416,7 +416,11 @@ impl Worker {
             }
             self.record_progress(Path::new(&node.source), 0, 1);
         }
-        Ok(())
+        if upload {
+            Ok(())
+        } else {
+            self.flush(Path::new(&destination))
+        }
     }
 
     fn upload(&mut self, sftp: &Sftp, source: &str, target: &str, overwrite: bool) -> Result<()> {
@@ -564,9 +568,7 @@ impl Worker {
                 .set_times(fs::FileTimes::new().set_modified(time))
                 .map_err(|e| FsError::io(e, target))?;
         }
-        temp.as_file()
-            .sync_all()
-            .map_err(|e| FsError::io(e, target))?;
+        self.commit_to_disk(temp.as_file(), target, overwrite)?;
         self.check()?;
         if overwrite {
             temp.persist(target)

@@ -12,6 +12,113 @@ const MAX_ENTRIES: usize = 100_000;
 const MAX_UNPACKED_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 const MAX_LINK_TARGET_BYTES: u64 = 64 * 1024;
 
+/// Entry options that keep the item's date and Unix permissions.
+pub fn zip_options(metadata: &std::fs::Metadata) -> zip::write::FullFileOptions<'static> {
+    use chrono::{Datelike, Timelike};
+    let mut options = zip::write::FullFileOptions::default();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        options = options.unix_permissions(metadata.permissions().mode() & 0o777);
+    }
+    let seconds = filetime::FileTime::from_last_modification_time(metadata).unix_seconds();
+    // The classic field: local time, in steps of two seconds, from 1980.
+    let local =
+        chrono::DateTime::from_timestamp(seconds, 0).map(|t| t.with_timezone(&chrono::Local));
+    if let Some(time) = local.and_then(|t| {
+        zip::DateTime::from_date_and_time(
+            u16::try_from(t.year()).ok()?,
+            t.month() as u8,
+            t.day() as u8,
+            t.hour() as u8,
+            t.minute() as u8,
+            t.second() as u8,
+        )
+        .ok()
+    }) {
+        options = options.last_modified_time(time);
+    }
+    // The "extended timestamp" (UT) field: exact and in UTC, as Info-ZIP does.
+    if let Ok(seconds) = i32::try_from(seconds) {
+        let mut data = vec![1];
+        data.extend(seconds.to_le_bytes());
+        // Without it the entry still has its classic date.
+        let _ = options.add_extra_data(0x5455, data.into(), false);
+    }
+    options
+}
+
+/// What an archive says about an entry, besides its content.
+#[derive(Default)]
+struct Attributes {
+    modified: Option<filetime::FileTime>,
+    mode: Option<u32>,
+}
+impl Attributes {
+    fn zip<R: std::io::Read>(entry: &zip::read::ZipFile<R>) -> Self {
+        use chrono::TimeZone;
+        let exact = entry.extra_data_fields().find_map(|field| match field {
+            // Signed, although the library reads it as unsigned.
+            zip::ExtraField::ExtendedTimestamp(time) => {
+                time.mod_time().map(|t| i64::from(t as i32))
+            }
+            _ => None,
+        });
+        let classic = || {
+            let time = entry.last_modified()?;
+            chrono::Local
+                .with_ymd_and_hms(
+                    time.year().into(),
+                    time.month().into(),
+                    time.day().into(),
+                    time.hour().into(),
+                    time.minute().into(),
+                    time.second().into(),
+                )
+                .earliest()
+                .map(|t| t.timestamp())
+        };
+        Self {
+            modified: exact
+                .or_else(classic)
+                .map(|seconds| filetime::FileTime::from_unix_time(seconds, 0)),
+            mode: entry.unix_mode(),
+        }
+    }
+    fn seven_zip(entry: &sevenz_rust2::ArchiveEntry) -> Self {
+        // p7zip keeps the Unix mode in the upper half of the attributes.
+        const UNIX_EXTENSION: u32 = 0x8000;
+        let attributes = entry.windows_attributes;
+        Self {
+            modified: entry
+                .has_last_modified_date
+                .then(|| filetime::FileTime::from_system_time(entry.last_modified_date.into())),
+            mode: (entry.has_windows_attributes && attributes & UNIX_EXTENSION != 0)
+                .then_some(attributes >> 16),
+        }
+    }
+    /// Best effort: the content is what matters. The permissions of the new
+    /// item set the limit, so an archive cannot open it up beyond the umask.
+    fn apply(&self, path: &Path) {
+        #[cfg(unix)]
+        if let Some(mode) = self.mode.map(|mode| mode & 0o777).filter(|mode| *mode != 0) {
+            use std::os::unix::fs::PermissionsExt;
+            if let Ok(metadata) = std::fs::symlink_metadata(path) {
+                let own = metadata.permissions().mode() & 0o777;
+                // Whoever may read a new file may also run it; the owner can
+                // always go through a folder and move its contents.
+                let allowed = own | (own & 0o444) >> 2;
+                let owner = if metadata.is_dir() { 0o700 } else { 0o400 };
+                let mode = mode & allowed | owner;
+                let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode));
+            }
+        }
+        if let Some(modified) = self.modified {
+            let _ = filetime::set_file_mtime(path, modified);
+        }
+    }
+}
+
 struct CheckedReader<'a> {
     reader: &'a mut dyn std::io::Read,
     check: &'a dyn Fn() -> Result<()>,
@@ -267,73 +374,78 @@ pub fn extract_selected(
     let mut written = 0u64;
     let mut found = std::collections::BTreeSet::new();
     let mut paths = std::collections::BTreeSet::new();
-    let mut extract = |name: &str, folder: bool, reader: &mut dyn Read| -> Result<()> {
-        check()?;
-        count += 1;
-        if count > MAX_ENTRIES {
-            return Err(FsError::new("archive_limit", "Too many archive entries"));
-        }
-        if !selected(name, directory, &members) {
-            return Ok(());
-        }
-        let Some(name) = safe_name(name) else {
-            return Err(FsError::new("invalid_path", "Unsafe archive member path"));
-        };
-        let Some(relative) = name.strip_prefix(directory) else {
-            return Ok(());
-        };
-        let relative = relative.trim_end_matches('/');
-        let first = relative.split('/').next().unwrap_or_default();
-        if !members.contains(first) {
-            return Ok(());
-        }
-        found.insert(first.to_owned());
-        if relative.is_empty() || relative.split('/').any(|part| part.is_empty()) {
-            return Err(FsError::new(
-                "invalid_path",
-                "Ambiguous archive member path",
-            ));
-        }
-        let target = staging.join(relative);
-        for component in relative.split('/') {
-            filesystem::validate_name(component)?;
-        }
-        if folder {
-            std::fs::create_dir_all(&target).map_err(|e| FsError::io(e, &target))?;
-        } else {
-            if !paths.insert(relative.to_owned()) {
-                return Err(FsError::new("invalid_path", "Duplicate archive member"));
+    let mut folders = Vec::new();
+    let mut extract =
+        |name: &str, folder: bool, attributes: Attributes, reader: &mut dyn Read| -> Result<()> {
+            check()?;
+            count += 1;
+            if count > MAX_ENTRIES {
+                return Err(FsError::new("archive_limit", "Too many archive entries"));
             }
-            std::fs::create_dir_all(target.parent().unwrap())
-                .map_err(|e| FsError::io(e, &target))?;
-            let mut output = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&target)
-                .map_err(|e| FsError::io(e, &target))?;
-            let mut buffer = [0u8; 64 * 1024];
-            loop {
-                check()?;
-                let size = reader
-                    .read(&mut buffer)
-                    .map_err(|e| FsError::io(e, &target))?;
-                if size == 0 {
-                    break;
-                }
-                written += size as u64;
-                if written > MAX_UNPACKED_BYTES {
-                    return Err(FsError::new(
-                        "archive_limit",
-                        "Extraction exceeds the 8 GiB safety limit",
-                    ));
-                }
-                output
-                    .write_all(&buffer[..size])
-                    .map_err(|e| FsError::io(e, &target))?;
+            if !selected(name, directory, &members) {
+                return Ok(());
             }
-        }
-        Ok(())
-    };
+            let Some(name) = safe_name(name) else {
+                return Err(FsError::new("invalid_path", "Unsafe archive member path"));
+            };
+            let Some(relative) = name.strip_prefix(directory) else {
+                return Ok(());
+            };
+            let relative = relative.trim_end_matches('/');
+            let first = relative.split('/').next().unwrap_or_default();
+            if !members.contains(first) {
+                return Ok(());
+            }
+            found.insert(first.to_owned());
+            if relative.is_empty() || relative.split('/').any(|part| part.is_empty()) {
+                return Err(FsError::new(
+                    "invalid_path",
+                    "Ambiguous archive member path",
+                ));
+            }
+            let target = staging.join(relative);
+            for component in relative.split('/') {
+                filesystem::validate_name(component)?;
+            }
+            if folder {
+                std::fs::create_dir_all(&target).map_err(|e| FsError::io(e, &target))?;
+                folders.push((target, attributes));
+            } else {
+                if !paths.insert(relative.to_owned()) {
+                    return Err(FsError::new("invalid_path", "Duplicate archive member"));
+                }
+                std::fs::create_dir_all(target.parent().unwrap())
+                    .map_err(|e| FsError::io(e, &target))?;
+                let mut output = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&target)
+                    .map_err(|e| FsError::io(e, &target))?;
+                let mut buffer = [0u8; 64 * 1024];
+                loop {
+                    check()?;
+                    let size = reader
+                        .read(&mut buffer)
+                        .map_err(|e| FsError::io(e, &target))?;
+                    if size == 0 {
+                        break;
+                    }
+                    written += size as u64;
+                    if written > MAX_UNPACKED_BYTES {
+                        return Err(FsError::new(
+                            "archive_limit",
+                            "Extraction exceeds the 8 GiB safety limit",
+                        ));
+                    }
+                    output
+                        .write_all(&buffer[..size])
+                        .map_err(|e| FsError::io(e, &target))?;
+                }
+                drop(output);
+                attributes.apply(&target);
+            }
+            Ok(())
+        };
     let archive_error = |e: String| FsError::new("archive_error", e);
     if has_extension(&archive_path, "zip") {
         let mut archive = zip::ZipArchive::new(
@@ -362,7 +474,7 @@ pub fn extract_selected(
             if entry.is_symlink() {
                 return Err(archive_error("Archive symlinks cannot be extracted".into()));
             }
-            extract(&name, folder, &mut entry)?;
+            extract(&name, folder, Attributes::zip(&entry), &mut entry)?;
         }
     } else if has_extension(&archive_path, "7z") {
         let mut archive =
@@ -380,7 +492,8 @@ pub fn extract_selected(
                 if entry.is_anti_item {
                     return Ok(true);
                 }
-                match extract(&entry.name, entry.is_directory, reader) {
+                let attributes = Attributes::seven_zip(entry);
+                match extract(&entry.name, entry.is_directory, attributes, reader) {
                     Ok(()) => {
                         // Solid blocks share a decoder. Every member must be
                         // consumed, even when it is outside the selection.
@@ -419,6 +532,10 @@ pub fn extract_selected(
         return Err(archive_error(
             "Selected archive member no longer exists".into(),
         ));
+    }
+    // Adding files changes a folder's date, so folders come last, inner first.
+    for (folder, attributes) in folders.iter().rev() {
+        attributes.apply(folder);
     }
     Ok(found.into_iter().map(|name| staging.join(name)).collect())
 }

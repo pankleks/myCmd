@@ -130,6 +130,7 @@ impl Manager {
                 control,
                 policy: None,
                 written: None,
+                unflushed: false,
                 last_emit: Instant::now(),
                 progress: Progress {
                     operation_id: operation_id.clone(),
@@ -230,6 +231,8 @@ struct Worker {
     /// Items this batch wrote (see `written_key`), kept only when several
     /// sources share a name and could therefore overwrite each other.
     written: Option<HashSet<PathBuf>>,
+    /// New copies that may still be in memory only; see `flush`.
+    unflushed: bool,
     last_emit: Instant,
 }
 impl Worker {
@@ -592,9 +595,7 @@ impl Worker {
                 |chunk, _| temp.write_all(chunk).map_err(|e| FsError::io(e, &target)),
             )?;
             preserve_file_metadata(&input, temp.as_file(), &snapshot.metadata);
-            temp.as_file()
-                .sync_all()
-                .map_err(|e| FsError::io(e, &target))?;
+            self.commit_to_disk(temp.as_file(), &target, moving || overwrite)?;
             self.check()?;
             snapshot.verify(&input, source)?;
             if overwrite {
@@ -620,6 +621,45 @@ impl Worker {
         self.record_written(&target);
         self.record_progress(source, 0, 1);
         Ok(TransferStep::Finished(Some(target)))
+    }
+    /// Writes a finished copy to the disk now when it is about to replace the
+    /// only other copy (a move or an overwrite). A new file has its source
+    /// still, and flushing thousands one by one takes most of the copy time:
+    /// `flush` writes them all at the end.
+    fn commit_to_disk(&mut self, file: &fs::File, target: &Path, replaces: bool) -> Result<()> {
+        if replaces {
+            return file.sync_all().map_err(|e| FsError::io(e, target));
+        }
+        self.unflushed = true;
+        Ok(())
+    }
+    /// Writes new copies to the disk, so that "completed" also holds for a USB
+    /// drive that is unplugged next.
+    fn flush(&mut self, destination: &Path) -> Result<()> {
+        if !std::mem::take(&mut self.unflushed) {
+            return Ok(());
+        }
+        self.emit();
+        // Windows writes to removable drives without delay, and on macOS a
+        // drive has to be ejected anyway.
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::fd::AsRawFd;
+            let folder = fs::File::open(destination).map_err(|e| FsError::io(e, destination))?;
+            if unsafe { libc::syncfs(folder.as_raw_fd()) } != 0 {
+                let error = std::io::Error::last_os_error();
+                // Some network and FUSE filesystems do not support it.
+                if matches!(
+                    error.raw_os_error(),
+                    Some(libc::EIO | libc::ENOSPC | libc::EDQUOT)
+                ) {
+                    return Err(FsError::io(error, destination));
+                }
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = destination;
+        Ok(())
     }
     fn delete(&mut self, p: &Path) -> Result<()> {
         let mut directories: Vec<(PathBuf, fs::ReadDir)> = Vec::new();
@@ -922,7 +962,7 @@ impl Worker {
                     self.progress.skipped_links += 1;
                 } else {
                     let name = format!("{prefix}{}", zip_member_name(&path)?);
-                    let options = zip::write::SimpleFileOptions::default()
+                    let options = crate::archives::zip_options(&meta)
                         .compression_method(zip::CompressionMethod::Deflated)
                         .compression_level(Some(i64::from(compression_level)))
                         .large_file(meta.len() > u32::MAX as u64);
@@ -1015,7 +1055,7 @@ impl Worker {
         self.progress.total_items += items;
         self.emit();
         self.transfer(source, &target, moving, Some((bytes, items)))?;
-        Ok(())
+        self.flush(&parent)
     }
     fn batch(&mut self, sources: Vec<PathBuf>, destination: PathBuf, moving: bool) -> Result<()> {
         let destination = filesystem::absolute(&destination)?;
@@ -1057,7 +1097,7 @@ impl Worker {
                 Some(n),
             )?;
         }
-        Ok(())
+        self.flush(&destination)
     }
 }
 /// Ignores case, as Windows, macOS and FAT do. Elsewhere this can only cause
@@ -1333,6 +1373,54 @@ fn remove_leaf(p: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    #[test]
+    fn zip_round_trip_keeps_dates_and_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("tools");
+        fs::create_dir_all(folder.join("sub")).unwrap();
+        // An odd second: the classic ZIP field alone would round it.
+        let items = [
+            ("sub/key", 0o600, 1_600_000_001),
+            ("run.sh", 0o755, 1_700_000_001),
+            ("sub", 0o700, 1_500_000_001),
+            ("", 0o755, 1_400_000_001),
+        ];
+        for (name, mode, seconds) in items {
+            let path = folder.join(name);
+            if name.contains(['.', '/']) {
+                fs::write(&path, name).unwrap();
+            }
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+            let time = filetime::FileTime::from_unix_time(seconds, 0);
+            filetime::set_file_mtime(&path, time).unwrap();
+        }
+        let out = dir.path().join("out");
+        fs::create_dir(&out).unwrap();
+        worker("overwrite")
+            .run(Operation::Compress {
+                sources: vec![folder],
+                destination: dir.path().to_owned(),
+                name: "t.zip".into(),
+                compression_level: 6,
+            })
+            .unwrap();
+        worker("overwrite")
+            .run(Operation::Extract {
+                archive_path: dir.path().join("t.zip"),
+                directory: String::new(),
+                members: vec!["tools".into()],
+                destination: out.clone(),
+            })
+            .unwrap();
+        for (name, mode, seconds) in items {
+            let meta = fs::metadata(out.join("tools").join(name)).unwrap();
+            assert_eq!(meta.permissions().mode() & 0o777, mode, "{name}");
+            let time = filetime::FileTime::from_last_modification_time(&meta);
+            assert_eq!(time.unix_seconds(), seconds, "{name}");
+        }
+    }
     #[test]
     fn stopping_everything_waits_for_the_running_operation() {
         let manager = Arc::new(Manager::default());
@@ -2546,6 +2634,7 @@ mod tests {
                 apply_to_all: true,
             }),
             written: None,
+            unflushed: false,
             last_emit: Instant::now(),
             progress: Progress {
                 operation_id: "test".into(),

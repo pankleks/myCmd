@@ -585,3 +585,31 @@ it('asks before closing the window stops a running operation', async () => {
   expect(api.stopAndQuit).toHaveBeenCalledOnce();
   expect(quit().disabled).toBe(true);
 });
+
+it.each([
+  ['failed', 1],
+  ['cancelled', 1],
+  ['completed', 0],
+])('after a %s operation %i items stay selected', async (state, count) => {
+  commander.left.selected = new Set(['/left/one.txt']);
+  flushSync();
+  press('F5');
+  target
+    .querySelector('dialog form')!
+    .dispatchEvent(new Event('submit', { cancelable: true }));
+  await vi.waitFor(() => {
+    flushSync();
+    expect(target.querySelector('.operation-status')).not.toBeNull();
+  });
+  const call = vi
+    .mocked(listen)
+    .mock.calls.find(([name]) => name === 'operation-progress')!;
+  (call[1] as (event: unknown) => void)({
+    payload: { operationId: 'operation', state },
+  });
+  await vi.waitFor(() => {
+    flushSync();
+    expect(target.querySelector('.operation-status')).toBeNull();
+  });
+  expect(commander.left.selected.size).toBe(count);
+});

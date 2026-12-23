@@ -33,6 +33,7 @@
     quickFindBackspace,
     quickFindClose,
     measureDirectory,
+    navigating,
     dirSizing,
     cancelDirectorySizing,
     startSearch,
@@ -120,7 +121,8 @@
       const editor = createdFileEditor;
       createdFileEditor = undefined;
       await reloadPanels({ side, path: payload.resultPath, search: true });
-      commander[side].selected = new Set();
+      // After a failure or a cancel, what is left stays selected for a retry.
+      if (payload.state === 'completed') commander[side].selected = new Set();
       const linksMessage =
         payload.state === 'completed'
           ? skippedLinksMessage(payload.skippedLinks, payload.resultPath)
@@ -266,7 +268,7 @@
       busy ||
       commandRunning ||
       modalOpen ||
-      commander[side].loading
+      navigating(commander[side])
     )
       return;
     commander.activePanel = side;
@@ -523,7 +525,7 @@
   }
   function requestProperties() {
     if (propertiesDialog) return;
-    if (!ready || busy || commandRunning || active.loading) return;
+    if (!ready || busy || commandRunning || navigating(active)) return;
     const entry = rows(active)[active.cursor];
     if (!entry || entry.parentEntry) return;
     if (active.selected.size > 1) {
@@ -598,7 +600,7 @@
     }
   }
   function editCurrentFile() {
-    if (!ready || busy || commandRunning || active.loading) return;
+    if (!ready || busy || commandRunning || navigating(active)) return;
     if (!isLocalPath(active.path) && !searchSession(active.path)) {
       showError('Editing remote or archived files is not supported.');
       return;
@@ -647,7 +649,7 @@
       busy ||
       commandRunning ||
       modalOpen ||
-      active.loading ||
+      navigating(active) ||
       !active.path
     )
       return;
@@ -926,7 +928,7 @@
         !ready ||
         busy ||
         commandRunning ||
-        active.loading ||
+        navigating(active) ||
         !isLocalPath(active.path) ||
         !entry ||
         entry.parentEntry
@@ -1009,7 +1011,7 @@
       ready &&
       !busy &&
       !commandRunning &&
-      !active.loading &&
+      !navigating(active) &&
       !event.ctrlKey &&
       !event.metaKey &&
       !event.altKey &&
@@ -1433,7 +1435,7 @@
         title="F9 — Settings"><kbd>F9</kbd><span>Settings</span></button
       >
       <button
-        disabled={!ready || busy || commandRunning || active.loading}
+        disabled={!ready || busy || commandRunning || navigating(active)}
         onclick={requestProperties}
         title="Alt+Enter — Properties of the focused local file or folder"
         ><kbd>Alt+Enter</kbd><span>Properties</span></button

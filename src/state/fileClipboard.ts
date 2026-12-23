@@ -3,6 +3,7 @@ import { isLocalPath } from '../filesystem/providers';
 import type { FileOperation } from '../operations/types';
 import {
   commander,
+  navigating,
   sources,
   quickFindClose,
   type Side,
@@ -51,7 +52,7 @@ export function createFileClipboard(dependencies: {
       if (
         pending ||
         !dependencies.available() ||
-        commander[commander.activePanel].loading
+        navigating(commander[commander.activePanel])
       )
         return;
       quickFindClose();
@@ -74,7 +75,7 @@ export function createFileClipboard(dependencies: {
         return false;
       event.preventDefault();
       if (event.repeat || pending || !dependencies.available()) return true;
-      if (commander[commander.activePanel].loading) return true;
+      if (navigating(commander[commander.activePanel])) return true;
       quickFindClose();
       void run(key);
       return true;

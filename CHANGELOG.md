@@ -13,7 +13,14 @@
 - Commands no longer hang when myCmd itself was started from a terminal (Linux, macOS).
 - Windows: commands with quotes, such as `type "two words.txt"`, reach the shell as typed.
 - Windows and macOS: F4 without a configured editor opens scripts and other runnable files in the system text editor (Notepad, TextEdit) instead of running them. To edit them elsewhere, set an editor in Settings.
+- ZIP archives keep file dates and, on Linux and macOS, permissions such as the executable bit. Extracting ZIP and 7z archives restores them.
+- A panel that refreshes itself no longer moves the cursor back or ignores keys such as F5 at that moment.
+- After a failed or cancelled operation the remaining items stay selected, so it can be repeated.
 - A name typed for one conflict is no longer kept for the next one.
+
+### Performance
+
+- Copying many small files is several times faster. New files are written to the disk together at the end; moves and overwrites still secure each file before the old one goes away.
 
 ### Interface
 

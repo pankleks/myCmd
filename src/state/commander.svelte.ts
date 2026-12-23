@@ -108,6 +108,16 @@ function buildRows(panel: PanelState): Row[] {
     });
   return items;
 }
+/**
+ * The rows are about to be replaced by other ones, so keys must not act on
+ * them. A refresh of the same folder keeps its rows usable.
+ */
+export function navigating(panel: PanelState) {
+  return (
+    panel.loading &&
+    (panel.loadingPath !== panel.path || !!searchSession(panel.path))
+  );
+}
 export async function load(
   panel: PanelState,
   path = panel.path || '~',
@@ -153,6 +163,13 @@ export async function load(
       .finally(() => clearTimeout(timer));
     if (revision !== panel.revision) return;
     const same = panel.path === result.path;
+    // The cursor may have moved while the list was read. A repeated search
+    // starts with empty rows, so there an unmoved cursor means the old item.
+    const currentIndex = panel.cursor;
+    const current =
+      location.kind === 'search' && currentIndex === oldIndex
+        ? oldCursor
+        : rows(panel)[currentIndex]?.path;
     panel.path = result.path;
     panel.parent = result.parent;
     if (location.kind !== 'search') panel.sort = savedSort(result.path);
@@ -164,7 +181,7 @@ export async function load(
       ? new Set([...panel.selected].filter((p) => existingPaths.has(p)))
       : new Set();
     const index = rows(panel).findIndex(
-      (e) => e.path === (focusPath ?? (same ? oldCursor : undefined)),
+      (e) => e.path === (focusPath ?? (same ? current : undefined)),
     );
     // When the cursor item is gone (deleted, moved), stay at the same row.
     const visible = rows(panel).length;
@@ -172,7 +189,7 @@ export async function load(
       index >= 0
         ? index
         : same
-          ? Math.min(oldIndex, Math.max(0, visible - 1))
+          ? Math.min(currentIndex, Math.max(0, visible - 1))
           : 0;
   } catch (error) {
     if (revision === panel.revision) panel.error = errorMessage(error);
@@ -321,7 +338,7 @@ export function sources(panel: PanelState): Row[] {
     : visible.filter((e, i) => i === panel.cursor && !e.parentEntry);
 }
 export async function open(panel: PanelState, row?: Row) {
-  if (!row || panel.loading) return;
+  if (!row || navigating(panel)) return;
   const session = searchSession(panel.path);
   if (session) {
     if (row.parentEntry) {
