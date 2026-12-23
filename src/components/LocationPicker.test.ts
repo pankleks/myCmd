@@ -212,7 +212,11 @@ it('keeps the menu open when a WebKit button click leaves focus on the body', as
 
 it('visibly highlights focused options after clicking the input and reopening the picker', async () => {
   const stylesheet = document.createElement('style');
-  stylesheet.textContent = styles;
+  // jsdom does not resolve custom properties.
+  stylesheet.textContent = styles.replace(
+    /var\((--[\w-]+)\)/g,
+    (all, name) => new RegExp(`${name}: (.+?);`).exec(styles)?.[1] ?? all,
+  );
   document.head.append(stylesheet);
   try {
     const input = target.querySelector<HTMLInputElement>('input')!;

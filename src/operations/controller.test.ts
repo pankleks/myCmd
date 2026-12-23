@@ -98,6 +98,7 @@ describe('operation controller', () => {
     expect(deps.completed).toHaveBeenCalledWith(
       progress('own', 'completed'),
       'right',
+      operation.type,
     );
     expect(controller.state.busy).toBe(true);
     await controller.start(operation, 'left');

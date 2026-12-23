@@ -18,6 +18,12 @@
 - SFTP: a server known by one of its keys is recognized even when it prefers another. If it no longer offers a known type of key, the question about trusting it says so.
 - The command field understands `cd`, `cd ~`, `cd ~/folder`, `cd 'My Folder'` and `cd My\ Folder` as a Unix shell does, and `~/folder` works in the location bar and as a destination.
 - A relative destination such as `backup` starts at the folder of the copied items. For several items, or with a subfolder, it used to start at the folder myCmd was launched from.
+- SFTP: Cancel and Esc stop a connection attempt; the dialog used to be locked until the network timed out. A cancelled attempt trusts no key and replaces no open connection.
+- Opening a wrong path on a slow disk or server no longer pulls the panel back after you have gone elsewhere.
+- A panel keeps refreshing after its folder was deleted or renamed and then created again, for example by a build.
+- Extracting an archive with symbolic links extracts everything else and says how many links were left out. ZIP archives with links could not be extracted, and links in 7z archives became text files.
+- A search or folder with only hidden files says so instead of "No matches found" or "This folder is empty".
+- F9 no longer opens Settings during an operation, when its button is disabled.
 - ZIP archives keep file dates and, on Linux and macOS, permissions such as the executable bit. Extracting ZIP and 7z archives restores them.
 - A panel that refreshes itself no longer moves the cursor back or ignores keys such as F5 at that moment.
 - After a failed or cancelled operation the remaining items stay selected, so it can be repeated.
@@ -33,6 +39,9 @@
 - Messages and errors in dialogs appear next to the buttons, controls have one height, and paths use the monospace font everywhere.
 - Disconnecting from an SFTP server no longer says "Connecting…".
 - Enter confirms deleting to the Recycle Bin/Trash (F8). Permanent deletion still starts on Cancel.
+- Folder sizing, commands and searches show the same green card with a Cancel button as file operations. Short ones no longer flash it.
+- The function bar shows the Shift+F3 and Alt+Enter labels at the default window size.
+- The preview pane title keeps its size when the file list font changes; the thumbnail grid has square corners like the rest.
 
 ## [0.2.27] - 2026-12-14
 

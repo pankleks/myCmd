@@ -9,4 +9,7 @@ it('reports skipped links only when there were any', () => {
   );
   expect(skippedLinksMessage(3, '/a.zip')).toContain('3 symbolic links were');
   expect(skippedLinksMessage(2, undefined)).toContain('No archive was created');
+  expect(skippedLinksMessage(2, undefined, true)).toContain(
+    '2 symbolic links were not extracted',
+  );
 });

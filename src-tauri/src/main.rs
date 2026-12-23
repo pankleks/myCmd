@@ -40,7 +40,7 @@ fn main() {
         .manage(std::sync::Arc::new(sftp::Manager::default()))
         .manage(std::sync::Arc::new(updates::Updates::default()))
         .manage(commands::DirectorySizing::default())
-        .manage(watcher::DirectoryWatchers::default())
+        .manage(std::sync::Arc::new(watcher::DirectoryWatchers::default()))
         // Closing the window ends the process: a running copy or move would stop
         // half way. The app asks first and then calls `stop_and_quit`.
         .on_window_event(|window, event| {
@@ -58,6 +58,7 @@ fn main() {
             clipboard_commands::read_files_from_clipboard,
             commands::list_directory,
             sftp::connect_sftp,
+            sftp::cancel_sftp_connect,
             sftp::disconnect_sftp,
             sftp::list_sftp,
             properties::get_file_properties,

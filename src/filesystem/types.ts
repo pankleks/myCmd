@@ -26,6 +26,8 @@ export interface SftpConnectRequest {
   password?: string;
   passphrase?: string;
   trustFingerprint?: string;
+  /** Identifies the attempt for `cancelSftpConnect`. */
+  attempt: string;
 }
 export type SftpConnectResult =
   | { status: 'hostKey'; fingerprint: string; known?: boolean }

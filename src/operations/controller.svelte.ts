@@ -4,7 +4,11 @@ export interface OperationDependencies {
   start: (operation: FileOperation) => Promise<string>;
   cancel: (id: string) => Promise<void>;
   resolve: (id: string, resolution: Resolution) => Promise<void>;
-  completed: (progress: Progress, side: 'left' | 'right') => Promise<void>;
+  completed: (
+    progress: Progress,
+    side: 'left' | 'right',
+    type: FileOperation['type'],
+  ) => Promise<void>;
   failed: (error: unknown) => void;
 }
 
@@ -16,6 +20,7 @@ export function createOperationController(dependencies: OperationDependencies) {
     conflict: undefined as Conflict | undefined,
   });
   let side: 'left' | 'right' = 'left';
+  let type: FileOperation['type'];
   let finishing = false;
   let cancelRequested = false;
   let disposed = false;
@@ -37,7 +42,7 @@ export function createOperationController(dependencies: OperationDependencies) {
     if (progress.state === 'failed' && progress.error)
       dependencies.failed(progress.error);
     try {
-      await dependencies.completed(progress, side);
+      await dependencies.completed(progress, side, type);
     } catch (error) {
       if (!disposed) dependencies.failed(error);
     } finally {
@@ -74,6 +79,7 @@ export function createOperationController(dependencies: OperationDependencies) {
     state.progress = undefined;
     state.conflict = undefined;
     side = sourceSide;
+    type = operation.type;
     cancelRequested = false;
     early.clear();
     try {

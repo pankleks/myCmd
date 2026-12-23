@@ -222,11 +222,18 @@ function fileLocation(path: string) {
  * Returns the original error when the parent cannot be opened either.
  */
 export async function openLocation(panel: PanelState, path: string) {
-  const failure = await load(panel, path);
-  if (!failure) return;
+  const loading = load(panel, path);
+  const revision = panel.revision;
+  const failure = await loading;
+  // Whoever went elsewhere meanwhile must not be pulled away from there.
+  if (!failure || revision !== panel.revision) return;
   const target = fileLocation(path);
   if (!target) return failure;
-  if (await load(panel, target.parent)) {
+  const parent = load(panel, target.parent);
+  const parentRevision = panel.revision;
+  const parentFailure = await parent;
+  if (parentRevision !== panel.revision) return;
+  if (parentFailure) {
     // The panel stays where it was; show why the typed path failed.
     panel.error = errorMessage(failure);
     return failure;

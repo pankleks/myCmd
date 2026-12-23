@@ -97,6 +97,9 @@ impl Attributes {
                 .then_some(attributes >> 16),
         }
     }
+    fn is_link(&self) -> bool {
+        self.mode.is_some_and(|mode| mode & 0o170000 == 0o120000)
+    }
     /// Best effort: the content is what matters. The permissions of the new
     /// item set the limit, so an archive cannot open it up beyond the umask.
     fn apply(&self, path: &Path) {
@@ -349,6 +352,13 @@ pub fn delete_selected(
     Ok(())
 }
 
+#[derive(Debug)]
+pub struct Extracted {
+    pub paths: Vec<std::path::PathBuf>,
+    /// Symbolic links left out: they could point anywhere outside the target.
+    pub skipped_links: u64,
+}
+
 /// Decode into private staging, then let the regular copy worker handle
 /// conflicts and commit files. Never extract archive paths into the target.
 pub fn extract_selected(
@@ -357,7 +367,7 @@ pub fn extract_selected(
     members: &[String],
     staging: &Path,
     check: impl Fn() -> Result<()>,
-) -> Result<Vec<std::path::PathBuf>> {
+) -> Result<Extracted> {
     use std::io::{Read, Write};
     if safe_name(directory).is_none()
         || (!directory.is_empty() && !directory.ends_with('/'))
@@ -375,6 +385,7 @@ pub fn extract_selected(
     let mut found = std::collections::BTreeSet::new();
     let mut paths = std::collections::BTreeSet::new();
     let mut folders = Vec::new();
+    let mut skipped_links = 0;
     let mut extract =
         |name: &str, folder: bool, attributes: Attributes, reader: &mut dyn Read| -> Result<()> {
             check()?;
@@ -402,6 +413,10 @@ pub fn extract_selected(
                     "invalid_path",
                     "Ambiguous archive member path",
                 ));
+            }
+            if attributes.is_link() {
+                skipped_links += 1;
+                return Ok(());
             }
             let target = staging.join(relative);
             for component in relative.split('/') {
@@ -471,9 +486,6 @@ pub fn extract_selected(
             let mut entry = archive
                 .by_index(i)
                 .map_err(|e| archive_error(e.to_string()))?;
-            if entry.is_symlink() {
-                return Err(archive_error("Archive symlinks cannot be extracted".into()));
-            }
             extract(&name, folder, Attributes::zip(&entry), &mut entry)?;
         }
     } else if has_extension(&archive_path, "7z") {
@@ -537,7 +549,15 @@ pub fn extract_selected(
     for (folder, attributes) in folders.iter().rev() {
         attributes.apply(folder);
     }
-    Ok(found.into_iter().map(|name| staging.join(name)).collect())
+    Ok(Extracted {
+        paths: found
+            .into_iter()
+            .map(|name| staging.join(name))
+            // Nothing is there for a link.
+            .filter(|path| path.exists())
+            .collect(),
+        skipped_links,
+    })
 }
 
 fn has_extension(path: &Path, extension: &str) -> bool {
@@ -663,6 +683,54 @@ pub async fn list_archive(archive_path: String, directory: String) -> Result<Lis
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn extraction_leaves_out_links_and_counts_them() {
+        use std::io::Write;
+        let temp = tempfile::tempdir().unwrap();
+        let zip_path = temp.path().join("links.zip");
+        let options = zip::write::SimpleFileOptions::default();
+        let mut zip = zip::ZipWriter::new(File::create(&zip_path).unwrap());
+        zip.start_file("docs/real.txt", options).unwrap();
+        zip.write_all(b"real").unwrap();
+        zip.add_symlink("docs/link", "/etc/passwd", options)
+            .unwrap();
+        zip.add_symlink("top", "docs", options).unwrap();
+        zip.finish().unwrap();
+        let sevenz_path = temp.path().join("links.7z");
+        let mut sevenz = sevenz_rust2::ArchiveWriter::create(&sevenz_path).unwrap();
+        for (name, content, mode) in [
+            ("docs/real.txt", "real", 0o100644u32),
+            ("docs/link", "/etc/passwd", 0o120777),
+            ("top", "docs", 0o120777),
+        ] {
+            let mut entry = sevenz_rust2::ArchiveEntry::new_file(name);
+            entry.has_windows_attributes = true;
+            entry.windows_attributes = mode << 16 | 0x8000;
+            sevenz
+                .push_archive_entry(entry, Some(content.as_bytes()))
+                .unwrap();
+        }
+        sevenz.finish().unwrap();
+        for path in [zip_path, sevenz_path] {
+            let extract = |members: &[String]| {
+                let target = tempfile::tempdir().unwrap();
+                let result =
+                    extract_selected(&path, "", members, target.path(), || Ok(())).unwrap();
+                (target, result)
+            };
+            let (target, result) = extract(&["docs".into(), "top".into()]);
+            assert_eq!(result.skipped_links, 2);
+            assert_eq!(result.paths, [target.path().join("docs")]);
+            let names: Vec<_> = std::fs::read_dir(target.path().join("docs"))
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            assert_eq!(names, ["real.txt"]);
+            let (_target, result) = extract(&["top".into()]);
+            assert_eq!(result.skipped_links, 1);
+            assert!(result.paths.is_empty());
+        }
+    }
     #[test]
     fn selectively_extracts_later_members_of_a_solid_sevenz_block() {
         let temp = tempfile::tempdir().unwrap();
@@ -861,7 +929,9 @@ mod tests {
                 .iter()
                 .map(|entry| entry.name.clone())
                 .collect();
-            let sources = extract_selected(&path, "", &members, target.path(), || Ok(())).unwrap();
+            let sources = extract_selected(&path, "", &members, target.path(), || Ok(()))
+                .unwrap()
+                .paths;
             assert!(!sources.is_empty());
             assert!(sources.iter().all(|path| path.exists()));
             delete_selected(&path, "", &members, || Ok(())).unwrap();

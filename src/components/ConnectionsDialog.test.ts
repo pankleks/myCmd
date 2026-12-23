@@ -7,7 +7,12 @@ import { preferences } from '../state/preferences.svelte';
 import type { SftpProfile } from '../filesystem/types';
 
 vi.mock('../filesystem/api', () => ({
-  api: { connectSftp: vi.fn(), disconnectSftp: vi.fn(), saveConfig: vi.fn() },
+  api: {
+    connectSftp: vi.fn(),
+    cancelSftpConnect: vi.fn(),
+    disconnectSftp: vi.fn(),
+    saveConfig: vi.fn(),
+  },
   errorMessage: (error: Error) => error.message,
 }));
 const profile: SftpProfile = {
@@ -89,6 +94,7 @@ it('loads saved details and sends agent authentication without secrets', async (
     password: undefined,
     passphrase: undefined,
     trustFingerprint: undefined,
+    attempt: expect.any(String),
   });
 });
 
@@ -131,6 +137,32 @@ it('returns from an untrusted host key to the filled-in form', async () => {
   expect(target.textContent).not.toContain('SHA256:unknown');
   expect(labelInput('Host').value).toBe('server');
   expect(api.connectSftp).toHaveBeenCalledTimes(1);
+});
+
+it('cancels a connection attempt and ignores its late answer', async () => {
+  vi.mocked(api.cancelSftpConnect).mockResolvedValue(undefined);
+  let answer!: (result: Awaited<ReturnType<typeof api.connectSftp>>) => void;
+  vi.mocked(api.connectSftp).mockReturnValueOnce(
+    new Promise((resolve) => (answer = resolve)),
+  );
+  submit();
+  expect(target.textContent).toContain('Connecting…');
+  const escape = () =>
+    target
+      .querySelector('dialog')!
+      .dispatchEvent(new Event('cancel', { cancelable: true }));
+  escape();
+  flushSync();
+  const { attempt } = vi.mocked(api.connectSftp).mock.calls[0][0];
+  expect(api.cancelSftpConnect).toHaveBeenCalledWith(attempt);
+  expect(target.textContent).not.toContain('Connecting…');
+  expect(labelInput('Host').matches(':disabled')).toBe(false);
+  expect(close).not.toHaveBeenCalled();
+  answer({ status: 'connected', id: profile.id, path: '/', name: 'Work' });
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(connected).not.toHaveBeenCalled();
+  escape();
+  expect(close).toHaveBeenCalledOnce();
 });
 
 it('does not save passwords or passphrases in remembered profiles', async () => {

@@ -276,6 +276,7 @@ try {
         ),
       );
   }
+  const commandCancel = `[...document.querySelectorAll('.operation-status button')].find((button) => button.textContent === 'Cancel command')`;
   const shellStarted = join(fixture, 'shell-started.txt');
   await submitCommand(
     `powershell.exe -NoProfile -Command Set-Content -LiteralPath '${shellStarted.replaceAll("'", "''")}' -Value started; Start-Sleep -Seconds 30`,
@@ -288,11 +289,8 @@ try {
       return false;
     }
   }, 'shell command started');
-  await until(
-    () => evaluate(`!!document.querySelector('[data-command-cancel]')`),
-    'shell Cancel button',
-  );
-  await evaluate(`document.querySelector('[data-command-cancel]').click()`);
+  await until(() => evaluate(`!!(${commandCancel})`), 'shell Cancel button');
+  await evaluate(`(${commandCancel}).click()`);
   await until(
     () =>
       evaluate(
@@ -320,7 +318,7 @@ try {
   await until(
     () =>
       evaluate(
-        `!document.querySelector('#system-command').disabled && !document.querySelector('[data-command-cancel]')`,
+        `!document.querySelector('#system-command').disabled && !(${commandCancel})`,
       ),
     'shell ready after recovery',
   );

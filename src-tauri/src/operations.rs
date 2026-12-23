@@ -747,14 +747,17 @@ impl Worker {
                     .prefix(".mycmd-extract-")
                     .tempdir_in(&destination)
                     .map_err(|e| FsError::io(e, &destination))?;
-                let sources = crate::archives::extract_selected(
+                let extracted = crate::archives::extract_selected(
                     &archive_path,
                     &directory,
                     &members,
                     staging.path(),
                     || self.check(),
                 )?;
-                self.batch(sources, destination, true)?;
+                self.progress.skipped_links = extracted.skipped_links;
+                if !extracted.paths.is_empty() {
+                    self.batch(extracted.paths, destination, true)?;
+                }
             }
             Operation::CreateFile { parent, name } => {
                 filesystem::validate_name(&name)?;

@@ -16,14 +16,37 @@
   --bg-bar: #1c222b;
   --danger-text: #ffb7bd;
   --warning-text: #f4d59a;
+  --background: #171b23;
+  --text: #d6dce7;
+  --field: #181d26;
+  --hover: #344056;
+  --panel-background: #232b36;
+  --panel-text: #c0c0c0;
+  --panel-heading: #f0f0f0;
+  --panel-raised: #3a4451;
+  --scroll-thumb: #2b333f;
+  --pin: #ffd478;
+  --quote: #526783;
+  --checker: #29313e;
+  --search-current: #ff963f;
+  --error-background: #482c32;
+  --warning-background: #3c3424;
+  /* Cards for what is running. */
+  --status: #173c2c;
+  --status-text: #e7fff0;
+  --status-muted: #b2d7bf;
+  --status-track: #102a1e;
+  --status-bar: #66d793;
+  --status-control: #2c5740;
+  --status-control-hover: #376b4f;
   --font-mono: Consolas, ui-monospace, monospace;
   font-family:
     Segoe UI,
     Inter,
     system-ui,
     sans-serif;
-  color: #d6dce7;
-  background: #171b23;
+  color: var(--text);
+  background: var(--background);
   font-size: 14px;
   font-synthesis: none;
   color-scheme: dark;
@@ -53,7 +76,7 @@ button {
 }
 /* :where keeps the specificity of button:hover, so .primary and .danger win. */
 button:hover:where(:not(:disabled)) {
-  background: #344056;
+  background: var(--hover);
 }
 button:disabled {
   opacity: 0.45;
@@ -61,7 +84,7 @@ button:disabled {
 }
 input {
   color: inherit;
-  background: #181d26;
+  background: var(--field);
   border: 0;
   border-radius: 0;
   padding: 6px 8px;
@@ -95,7 +118,7 @@ main {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: #232b36;
+  background: var(--panel-background);
   overflow: hidden;
 }
 .panel.panel-hidden {
@@ -108,7 +131,7 @@ main {
   background: #202b3a;
 }
 .panel.active .panel-status {
-  background: #3a4451;
+  background: var(--panel-raised);
   color: #fff;
 }
 .pathbar {
@@ -134,7 +157,7 @@ main {
 }
 .location-bar form {
   display: flex;
-  background: #181d26;
+  background: var(--field);
 }
 .location-bar input {
   flex: 1;
@@ -145,7 +168,7 @@ main {
   padding: 0;
 }
 .location-pin.pinned {
-  color: #ffd478;
+  color: var(--pin);
 }
 .location-pin.pinned svg path,
 .pin-star path {
@@ -163,7 +186,7 @@ main {
   vertical-align: middle;
 }
 .pin-star {
-  color: #ffd478;
+  color: var(--pin);
 }
 .location-menu {
   position: absolute;
@@ -173,7 +196,7 @@ main {
   right: 50px;
   max-height: min(600px, calc(100vh - 120px));
   overflow: auto;
-  background: #232b36;
+  background: var(--panel-background);
   border: 1px solid var(--border);
   box-shadow: 0 10px 24px #0008;
   padding: 6px 0;
@@ -201,8 +224,8 @@ main {
 }
 .location-option.location-match,
 .location-option:focus {
-  background: #344056;
-  outline: 1px solid #80aaff;
+  background: var(--hover);
+  outline: 1px solid var(--focus);
   outline-offset: -1px;
 }
 .location-option small {
@@ -237,10 +260,10 @@ main {
 .search-location-heading {
   padding: 5px 8px;
   font-size: 14px;
-  color: #f0f0f0;
+  color: var(--panel-heading);
 }
 .columns {
-  background: #1c222b;
+  background: var(--bg-bar);
   overflow: hidden;
 }
 .panel.custom-columns .file-row {
@@ -261,7 +284,7 @@ main {
   text-align: left;
   border: 0;
   background: transparent;
-  color: #f0f0f0;
+  color: var(--panel-heading);
   font-size: 14px;
   padding: 5px 8px;
   white-space: nowrap;
@@ -310,7 +333,7 @@ main {
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  scrollbar-color: #2b333f var(--bg-sunken);
+  scrollbar-color: var(--scroll-thumb) var(--bg-sunken);
   outline: none;
   position: relative;
   background: var(--list-background);
@@ -322,10 +345,10 @@ main {
   background: var(--bg-sunken);
 }
 .file-list::-webkit-scrollbar-thumb {
-  background: #2b333f;
+  background: var(--scroll-thumb);
 }
 .file-list::-webkit-scrollbar-thumb:hover {
-  background: #3a4451;
+  background: var(--panel-raised);
 }
 .file-row {
   height: 26px;
@@ -389,16 +412,16 @@ main {
   justify-content: space-between;
   gap: 6px;
   padding: 5px 9px;
-  color: #c0c0c0;
+  color: var(--panel-text);
   font-size: 13px;
-  background: #1c222b;
+  background: var(--bg-bar);
 }
 .quick-find {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 5px 9px;
-  color: #c0c0c0;
+  color: var(--panel-text);
   font-size: 13px;
   background: var(--bg-sunken);
 }
@@ -420,7 +443,7 @@ main {
 }
 .panel-error {
   padding: 8px;
-  background: #482c32;
+  background: var(--error-background);
   color: var(--danger-text);
   overflow-wrap: anywhere;
 }
@@ -433,7 +456,7 @@ main {
   max-height: 120px;
   overflow: auto;
   padding: 6px 9px;
-  background: #3c3424;
+  background: var(--warning-background);
   color: var(--warning-text);
   font-size: 13px;
   overflow-wrap: anywhere;
@@ -451,8 +474,8 @@ main {
   align-items: center;
   gap: 20px;
   padding: 14px 16px;
-  background: #173c2c;
-  color: #e7fff0;
+  background: var(--status);
+  color: var(--status-text);
   flex-shrink: 0;
 }
 .operation-details {
@@ -469,18 +492,18 @@ main {
   width: 9px;
   height: 9px;
   flex-shrink: 0;
-  background: #77eca5;
+  background: var(--status-bar);
 }
 .operation-percent {
   margin-left: auto;
   font-size: 20px;
   font-variant-numeric: tabular-nums;
-  color: #9ef0bc;
+  color: var(--status-text);
 }
 .operation-metrics {
   margin-top: 4px;
   font-size: 12px;
-  color: #b2d7bf;
+  color: var(--status-muted);
 }
 .operation-status progress {
   display: block;
@@ -490,36 +513,46 @@ main {
   border: 0;
   border-radius: 0;
   appearance: none;
-  background: #102a1e;
-  accent-color: #66d793;
+  background: var(--status-track);
+  accent-color: var(--status-bar);
 }
 .operation-status progress::-webkit-progress-bar {
-  background: #102a1e;
+  background: var(--status-track);
 }
 .operation-status progress::-webkit-progress-value {
-  background: #66d793;
+  background: var(--status-bar);
 }
 .operation-status progress::-moz-progress-bar {
-  background: #66d793;
+  background: var(--status-bar);
 }
 .operation-status progress:indeterminate {
-  background: linear-gradient(to right, #102a1e 0%, #66d793 50%, #102a1e 100%);
+  background: linear-gradient(
+    to right,
+    var(--status-track) 0%,
+    var(--status-bar) 50%,
+    var(--status-track) 100%
+  );
 }
 .operation-status progress:indeterminate::-webkit-progress-bar {
-  background: linear-gradient(to right, #102a1e 0%, #66d793 50%, #102a1e 100%);
+  background: linear-gradient(
+    to right,
+    var(--status-track) 0%,
+    var(--status-bar) 50%,
+    var(--status-track) 100%
+  );
 }
 .operation-status button {
   padding: 10px 18px;
-  background: #2c5740;
-  color: #edfff3;
+  background: var(--status-control);
+  color: var(--status-text);
 }
 .operation-status button:hover {
-  background: #376b4f;
+  background: var(--status-control-hover);
 }
 .current-item {
   margin-top: 8px;
   font: 12px var(--font-mono);
-  color: #c0deca;
+  color: var(--status-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -554,19 +587,19 @@ main {
   max-height: 35vh;
   overflow: auto;
   padding: 8px;
-  background: #171b23;
+  background: var(--background);
   color: var(--danger-text);
   font: 12px/1.5 var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .function-bar {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
+  display: flex;
   gap: 8px;
 }
 .function-bar button {
+  /* As wide as its label needs, so Shift+F3 and Alt+Enter fit too. */
+  flex: 1 1 auto;
   height: 38px;
   min-width: 0;
   padding: 0 4px;
@@ -833,6 +866,8 @@ dialog.file-viewer[open] {
 }
 .preview-panel {
   min-height: 0;
+  /* The file font size is for the file lists. */
+  font-size: 14px;
 }
 .preview-inline-content {
   overflow: hidden;
@@ -910,8 +945,7 @@ dialog.file-viewer:focus {
   gap: 8px;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   border: 1px solid var(--divider);
-  border-radius: 6px;
-  background: #171b23;
+  background: var(--background);
 }
 .image-grid:focus {
   outline: none;
@@ -923,7 +957,6 @@ dialog.file-viewer:focus {
   gap: 4px;
   padding: 6px;
   border: 2px solid transparent;
-  border-radius: 6px;
   cursor: pointer;
 }
 .image-tile:hover {
@@ -943,7 +976,6 @@ dialog.file-viewer:focus {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border-radius: 4px;
   background: var(--bg-bar);
 }
 .image-thumbnail img {
@@ -981,7 +1013,7 @@ dialog.file-viewer:focus {
   min-height: 0;
   margin: 0 12px;
   border: 1px solid var(--divider);
-  background: #171b23;
+  background: var(--background);
 }
 .viewer-editor {
   position: absolute;
@@ -1033,11 +1065,11 @@ dialog.file-viewer:focus {
 }
 .markdown-preview mark[data-preview-search] {
   background: #e2c15b;
-  color: #171b23;
+  color: var(--background);
 }
 .markdown-preview mark.search-current {
-  background: #ff963f;
-  outline: 2px solid #ff963f;
+  background: var(--search-current);
+  outline: 2px solid var(--search-current);
 }
 .markdown-preview {
   width: 100%;
@@ -1046,7 +1078,7 @@ dialog.file-viewer:focus {
   height: 100%;
   overflow: auto;
   padding: 22px 32px 36px;
-  color: #d6dce7;
+  color: var(--text);
   font-size: 14px;
   line-height: 1.65;
   overflow-wrap: anywhere;
@@ -1085,12 +1117,12 @@ dialog.file-viewer:focus {
 }
 .markdown-preview blockquote {
   padding: 0 1em;
-  border-left: 3px solid #526783;
+  border-left: 3px solid var(--quote);
   color: var(--text-secondary);
 }
 .markdown-preview code {
   padding: 0.12em 0.35em;
-  background: #252d3b;
+  background: var(--surface);
   font-family: var(--font-mono);
 }
 .markdown-preview pre {
@@ -1113,12 +1145,12 @@ dialog.file-viewer:focus {
   text-align: left;
 }
 .markdown-preview th {
-  background: #252d3b;
+  background: var(--surface);
 }
 .markdown-preview a {
   color: var(--focus);
   text-decoration: underline;
-  text-decoration-color: #526783;
+  text-decoration-color: var(--quote);
   cursor: default;
 }
 .markdown-preview hr {
@@ -1142,10 +1174,10 @@ dialog.file-viewer:focus {
   overflow: auto;
   background-color: var(--bg-bar);
   background-image:
-    linear-gradient(45deg, #29313e 25%, transparent 25%),
-    linear-gradient(-45deg, #29313e 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #29313e 75%),
-    linear-gradient(-45deg, transparent 75%, #29313e 75%);
+    linear-gradient(45deg, var(--checker) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--checker) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--checker) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--checker) 75%);
   background-position:
     0 0,
     0 10px,
@@ -1217,7 +1249,7 @@ input[type='checkbox'] {
   height: 18px;
   flex: none;
   margin: 0;
-  accent-color: #80aaff;
+  accent-color: var(--focus);
   cursor: pointer;
 }
 input[type='checkbox']:focus-visible {

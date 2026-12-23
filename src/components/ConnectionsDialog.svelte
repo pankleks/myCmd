@@ -42,6 +42,7 @@
   let knownServer = $state(false);
   let error = $state('');
   let disposed = false;
+  let attempt: string | undefined;
 
   function select(value: string) {
     selected = value;
@@ -76,6 +77,7 @@
   }
   onDestroy(() => {
     disposed = true;
+    attempt = undefined;
     password = '';
     passphrase = '';
   });
@@ -83,6 +85,7 @@
   async function connect(trust = false) {
     if (busy) return;
     activity = 'connect';
+    const current = (attempt = crypto.randomUUID());
     error = '';
     const profile: SftpProfile = {
       id,
@@ -101,11 +104,9 @@
         password: auth === 'password' ? password : undefined,
         passphrase: auth === 'key' ? passphrase : undefined,
         trustFingerprint: trust ? fingerprint : undefined,
+        attempt: current,
       });
-      if (disposed) {
-        if (result.status === 'connected') await api.disconnectSftp(result.id);
-        return;
-      }
+      if (attempt !== current) return;
       if (result.status === 'hostKey') {
         fingerprint = result.fingerprint;
         knownServer = !!result.known;
@@ -123,10 +124,23 @@
       }
       await onconnected(result);
     } catch (cause) {
-      if (!disposed) error = errorMessage(cause);
+      if (attempt === current) error = errorMessage(cause);
     } finally {
-      if (!disposed) activity = undefined;
+      if (attempt === current) activity = undefined;
     }
+  }
+  /** Cancel and Esc: while connecting they stop only the attempt. */
+  async function cancel() {
+    if (activity === 'disconnect') return;
+    if (activity !== 'connect') {
+      onclose();
+      return;
+    }
+    void api.cancelSftpConnect(attempt!).catch(() => {});
+    attempt = undefined;
+    activity = undefined;
+    await tick();
+    if (!fingerprint) submitButton?.focus();
   }
   // Removes the saved details only; an open connection stays open.
   function forget() {
@@ -162,9 +176,7 @@
       ? 'Disconnecting…'
       : ''}
   onsubmit={() => void connect(!!fingerprint)}
-  onclose={() => {
-    if (!busy) onclose();
-  }}
+  onclose={cancel}
 >
   {#if fingerprint}
     <p>
@@ -282,9 +294,8 @@
   {#snippet actions()}
     {#if fingerprint}<button
         type="button"
-        disabled={busy}
         bind:this={backButton}
-        onclick={back}>Back</button
+        onclick={busy ? cancel : back}>{busy ? 'Cancel' : 'Back'}</button
       >{:else}{#if selected}<button
           type="button"
           class="forget"
@@ -294,7 +305,10 @@
         ><button type="button" disabled={busy} onclick={disconnect}
           >Disconnect</button
         >{/if}
-      <button type="button" disabled={busy} onclick={onclose}>Cancel</button
+      <button
+        type="button"
+        disabled={activity === 'disconnect'}
+        onclick={cancel}>Cancel</button
       >{/if}
     <button
       type="submit"

@@ -89,6 +89,8 @@ pub struct ConnectRequest {
     pub password: Option<String>,
     pub passphrase: Option<String>,
     pub trust_fingerprint: Option<String>,
+    /// Identifies this attempt for `cancel_sftp_connect`.
+    pub attempt: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -123,6 +125,7 @@ impl Connection {
 pub struct Manager {
     sessions: Mutex<HashMap<String, Arc<Mutex<Connection>>>>,
     known_hosts_lock: Mutex<()>,
+    attempts: crate::cancellation::Registry,
 }
 
 impl Manager {
@@ -145,6 +148,14 @@ impl Manager {
         known_path: &Path,
         user_known_path: Option<&Path>,
     ) -> Result<ConnectResult> {
+        let attempt = self.attempts.register(request.attempt.clone())?;
+        // The network calls run to their timeouts; a cancelled attempt must
+        // only leave no trace: no trusted key and no replaced session.
+        let check = || {
+            attempt
+                .check()
+                .map_err(|_| FsError::new("cancelled", "Connecting was cancelled"))
+        };
         let profile = &request.profile;
         profile.validate()?;
         let addresses = (profile.host.as_str(), profile.port)
@@ -152,6 +163,7 @@ impl Manager {
             .map_err(|e| FsError::new("sftp_connect", e.to_string()))?;
         let mut stream = None;
         for address in addresses.take(8) {
+            check()?;
             if let Ok(socket) = TcpStream::connect_timeout(&address, Duration::from_secs(10)) {
                 stream = Some(socket);
                 break;
@@ -210,6 +222,7 @@ impl Manager {
                 known: known_types,
             });
         }
+        check()?;
         match request.auth {
             Auth::Agent => authenticate_with_agent(&session, &profile.username)?,
             Auth::Key => {
@@ -256,9 +269,11 @@ impl Manager {
         }
         if !trusted {
             let _guard = self.known_hosts_lock.lock().map_err(lock_error)?;
+            check()?;
             save_host(&session, profile, &key, key_type, known_path)?;
         }
         let mut sessions = self.sessions.lock().map_err(lock_error)?;
+        check()?;
         // Reconnecting replaces an idle (possibly dead) session, never one mid-transfer.
         if sessions
             .get(&profile.id)
@@ -671,6 +686,10 @@ pub async fn connect_sftp(
     .await
 }
 #[tauri::command]
+pub fn cancel_sftp_connect(attempt: String, state: tauri::State<'_, Arc<Manager>>) -> Result<()> {
+    state.attempts.cancel(&[attempt])
+}
+#[tauri::command]
 pub async fn disconnect_sftp(id: String, state: tauri::State<'_, Arc<Manager>>) -> Result<()> {
     let manager = state.inner().clone();
     blocking("sftp_error", move || {
@@ -1061,6 +1080,7 @@ pub(crate) mod tests {
                 password: None,
                 passphrase: None,
                 trust_fingerprint: fingerprint,
+                attempt: uuid::Uuid::new_v4().to_string(),
             }
         }
         pub fn connect(&self, manager: &Manager) {
@@ -1078,6 +1098,14 @@ pub(crate) mod tests {
                     .code,
                 "sftp_host_key_changed"
             );
+            assert!(!self.known.exists());
+            let cancelled = self.request(Some(fingerprint.clone()));
+            manager
+                .attempts
+                .cancel(std::slice::from_ref(&cancelled.attempt))
+                .unwrap();
+            let error = manager.connect(cancelled, &self.known, None).unwrap_err();
+            assert_eq!(error.code, "cancelled");
             assert!(!self.known.exists());
             let mut denied = self.request(Some(fingerprint.clone()));
             denied.profile.username = "mycmd-no-such-user".into();

@@ -329,6 +329,28 @@ describe('location bar paths', () => {
     expect(api.list).not.toHaveBeenCalledWith('/home');
   });
 
+  it('does not leave the folder opened while a wrong path was still loading', async () => {
+    listing({ '/home': folder, '/data': { path: '/data', entries: [] } });
+    const answer = vi.mocked(api.list).getMockImplementation()!;
+    for (const slow of ['/home/missing.txt', '/home']) {
+      let release = () => {};
+      vi.mocked(api.list).mockImplementation(async (path: string) => {
+        if (path === slow) await new Promise<void>((r) => (release = r));
+        return answer(path);
+      });
+      const p = panel();
+      p.path = '/elsewhere';
+      const opening = openLocation(p, '/home/missing.txt');
+      await vi.waitFor(() => expect(api.list).toHaveBeenCalledWith(slow));
+      await load(p, '/data');
+      release();
+      expect(await opening).toBeUndefined();
+      expect(p.path).toBe('/data');
+      expect(p.error).toBeUndefined();
+      vi.mocked(api.list).mockClear();
+    }
+  });
+
   it('keeps the original error and folder when the parent cannot be opened', async () => {
     listing({ '/home': folder });
     const p = panel();

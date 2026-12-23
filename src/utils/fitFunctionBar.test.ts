@@ -7,7 +7,7 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-it('hides shortcuts only on overflowing buttons and restores them after resizing', () => {
+it('hides the longest shortcuts first and restores them after resizing', () => {
   let resize!: () => void;
   const disconnect = vi.fn();
   vi.stubGlobal(
@@ -24,9 +24,10 @@ it('hides shortcuts only on overflowing buttons and restores them after resizing
   bar.innerHTML =
     '<button style="column-gap:6px;padding:0 4px"><kbd>F1</kbd><span>Help</span></button><button style="column-gap:6px;padding:0 4px"><kbd>Alt+Enter</kbd><span>Properties</span></button>';
   document.body.append(bar);
-  let width = 110;
+  // The buttons need 54 and 139 px.
+  let width = 150;
+  Object.defineProperty(bar, 'clientWidth', { get: () => width });
   for (const [index, button] of [...bar.querySelectorAll('button')].entries()) {
-    Object.defineProperty(button, 'clientWidth', { get: () => width });
     Object.defineProperty(button.querySelector('span'), 'scrollWidth', {
       value: index ? 65 : 25,
     });
@@ -37,11 +38,12 @@ it('hides shortcuts only on overflowing buttons and restores them after resizing
   const buttons = bar.querySelectorAll('button');
   expect(buttons[0].classList.contains('hide-shortcut')).toBe(false);
   expect(buttons[1].classList.contains('hide-shortcut')).toBe(true);
-  width = 150;
+  width = 200;
   resize();
   expect(buttons[1].classList.contains('hide-shortcut')).toBe(false);
-  width = 100;
+  width = 90;
   resize();
+  expect(buttons[0].classList.contains('hide-shortcut')).toBe(true);
   expect(buttons[1].classList.contains('hide-shortcut')).toBe(true);
   action.destroy();
   expect(disconnect).toHaveBeenCalledOnce();

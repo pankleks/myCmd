@@ -71,6 +71,7 @@
   import { bytes } from './utils/format';
   import { displayPath } from './utils/paths';
   import { isQuickFindTrigger, modifiers } from './utils/keyboard';
+  import StatusCard from './components/StatusCard.svelte';
   import { fitFunctionBar } from './utils/fitFunctionBar';
   import { createOperationController } from './operations/controller.svelte';
   import { createCommandController } from './operations/commandController.svelte';
@@ -116,7 +117,7 @@
       }
       showError(errorMessage(cause), 'Operation failed');
     },
-    completed: async (payload, side) => {
+    completed: async (payload, side, type) => {
       retryDialog = undefined;
       const editor = createdFileEditor;
       createdFileEditor = undefined;
@@ -125,9 +126,17 @@
       if (payload.state === 'completed') commander[side].selected = new Set();
       const linksMessage =
         payload.state === 'completed'
-          ? skippedLinksMessage(payload.skippedLinks, payload.resultPath)
+          ? skippedLinksMessage(
+              payload.skippedLinks,
+              payload.resultPath,
+              type === 'extract',
+            )
           : undefined;
-      if (linksMessage) showError(linksMessage, 'Compression finished');
+      if (linksMessage)
+        showError(
+          linksMessage,
+          type === 'extract' ? 'Extraction finished' : 'Compression finished',
+        );
       if (editor && payload.state === 'completed' && payload.resultPath)
         await editFile(payload.resultPath, editor.editor);
     },
@@ -432,6 +441,11 @@
   function closeSettings() {
     settingsOpen = false;
     void tick().then(focusPanel);
+  }
+  function openSettings() {
+    if (!ready || busy || commandRunning) return;
+    quickFindClose();
+    settingsOpen = true;
   }
   function requestConnections(side: Side, target?: string) {
     if (!ready || busy || commandRunning || modalOpen) return;
@@ -1044,8 +1058,7 @@
     }
     if (event.key === 'F9' && !ctrl && !event.altKey) {
       event.preventDefault();
-      quickFindClose();
-      settingsOpen = true;
+      openSettings();
       return;
     }
     if (event.key === 'F3' && modifiers(event) === '') {
@@ -1291,42 +1304,38 @@
         void tick().then(() => commandInputElement?.focus());
       }}
     />{/if}
-  {#if dirSizing.paths.length}<button
-      data-sizing-cancel
+  {#if dirSizing.paths.length}<StatusCard
+      heading={dirSizing.paths.length === 1
+        ? 'Calculating folder size…'
+        : `Calculating the size of ${dirSizing.paths.length} folders…`}
+      action="Cancel sizing"
       disabled={dirSizing.cancelling}
-      onclick={() => {
+      delay={300}
+      onstop={() => {
         void cancelDirectorySizing().catch((cause) =>
           showError(errorMessage(cause)),
         );
-      }}>Cancel sizing</button
-    >{/if}
-  {#if commands.state.executing}<button
-      data-command-cancel
+      }}
+    />{/if}
+  {#if commands.state.executing}<StatusCard
+      heading="Command running…"
+      action="Cancel command"
       disabled={commands.state.cancelling}
-      onclick={() => {
-        void commands.cancel();
-      }}>Cancel command</button
-    >{/if}
-  {#if searchingPanel}<div class="operation-status" role="status">
-      <div class="operation-details">
-        <div class="operation-heading">
-          <span class="operation-indicator" aria-hidden="true"></span>Searching
-          files and folders…
-        </div>
-        <div class="operation-metrics">
-          {searchingPanel.entries.length}
-          {searchingPanel.entries.length === 1 ? 'match' : 'matches'} found
-        </div>
-        <progress aria-label="Search progress"></progress>
-      </div>
-      <button
-        onclick={() => {
-          void cancelSearch(searchingPanel.path).catch((cause) =>
-            showError(errorMessage(cause)),
-          );
-        }}>Cancel search</button
-      >
-    </div>{/if}
+      delay={300}
+      onstop={() => void commands.cancel()}
+    />{/if}
+  {#if searchingPanel}<StatusCard
+      heading="Searching files and folders…"
+      detail={`${searchingPanel.entries.length} ${
+        searchingPanel.entries.length === 1 ? 'match' : 'matches'
+      } found`}
+      action="Cancel search"
+      onstop={() => {
+        void cancelSearch(searchingPanel.path).catch((cause) =>
+          showError(errorMessage(cause)),
+        );
+      }}
+    />{/if}
   {#if busy || !ready}
     <div class="operation-status" role="status" aria-live="polite">
       <div class="operation-details">
@@ -1428,10 +1437,7 @@
             title="Alt+F7 — Search"><kbd>Alt+F7</kbd><span>Search</span></button
           >{/if}{/each}<button
         disabled={!ready || busy || commandRunning}
-        onclick={() => {
-          quickFindClose();
-          settingsOpen = true;
-        }}
+        onclick={openSettings}
         title="F9 — Settings"><kbd>F9</kbd><span>Settings</span></button
       >
       <button

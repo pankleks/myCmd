@@ -59,6 +59,8 @@ function previewArgs(path: string) {
 export const api = {
   connectSftp: (request: SftpConnectRequest) =>
     invoke<SftpConnectResult>('connect_sftp', { request }),
+  cancelSftpConnect: (attempt: string) =>
+    invoke<void>('cancel_sftp_connect', { attempt }),
   disconnectSftp: (id: string) => invoke<void>('disconnect_sftp', { id }),
   listSftp: (id: string, path: string) =>
     invoke<Listing>('list_sftp', { id, path }),

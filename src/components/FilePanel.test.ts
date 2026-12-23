@@ -133,12 +133,19 @@ it.each([{ key: 'F10', shiftKey: true }, { key: 'ContextMenu' }])(
 );
 
 it('says the folder is empty even with a parent row', () => {
+  const [entry] = commander.left.entries;
   expect(target.querySelector('.empty')).toBeNull();
   commander.left.parent = '/';
   commander.left.entries = [];
   flushSync();
   expect(target.querySelector('.empty')?.textContent?.trim()).toBe(
     'This folder is empty',
+  );
+  const hidden = { ...entry, name: '.env', path: '/left/.env', hidden: true };
+  commander.left.entries = [hidden];
+  flushSync();
+  expect(target.querySelector('.empty')?.textContent).toContain(
+    'only hidden files',
   );
 });
 
