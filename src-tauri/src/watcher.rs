@@ -124,6 +124,12 @@ fn start(
     RecommendedWatcher::new(
         move |event: notify::Result<notify::Event>| match event {
             Ok(event) if !matches!(event.kind, EventKind::Access(_)) => {
+                // From the parent folder only news about this one counts. An
+                // event without a path means that some were lost.
+                let ours = |path: &PathBuf| path.starts_with(&folder);
+                if !event.paths.is_empty() && !event.paths.iter().any(ours) {
+                    return;
+                }
                 // The folder itself was deleted or renamed. Its watch ended or
                 // follows it, even if a new folder already has its name.
                 if matches!(
@@ -163,8 +169,13 @@ fn start(
     .and_then(|mut watcher| {
         watcher
             .watch(path, RecursiveMode::NonRecursive)
-            .map_err(|error| format!("Could not watch {}: {error}", path.display()))
-            .map(|()| watcher)
+            .map_err(|error| format!("Could not watch {}: {error}", path.display()))?;
+        // Windows tells only the parent that a folder was deleted or renamed.
+        // Without access to the parent the folder's own changes still count.
+        if let Some(parent) = path.parent().filter(|_| cfg!(windows)) {
+            let _ = watcher.watch(parent, RecursiveMode::NonRecursive);
+        }
+        Ok(watcher)
     })
 }
 
