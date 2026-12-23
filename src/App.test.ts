@@ -43,6 +43,7 @@ vi.mock('./filesystem/api', () => ({
     start: vi.fn(async () => 'operation'),
     cancel: vi.fn(async () => {}),
     resolve: vi.fn(async () => {}),
+    stopAndQuit: vi.fn(async () => {}),
     readFilesFromClipboard: vi.fn(async () => ({ paths: [], cut: false })),
     readImagePreview: vi.fn(async () => 'data:image/png;base64,cG5n'),
     readImageThumbnail: vi.fn(
@@ -543,4 +544,44 @@ it('tells the user once when broken settings were reset', async () => {
   expect(target.querySelector('.error-message')?.textContent).toBe(
     'The settings file could not be read.',
   );
+});
+
+it('asks before closing the window stops a running operation', async () => {
+  const emit = (event: string, payload?: unknown) => {
+    const call = vi.mocked(listen).mock.calls.find(([name]) => name === event)!;
+    (call[1] as (event: unknown) => void)({ payload });
+    flushSync();
+  };
+  const title = () => target.querySelector('dialog h2')?.textContent;
+  const quit = () => target.querySelector<HTMLButtonElement>('[data-quit]')!;
+  const startOperation = async () => {
+    press('F7');
+    const input = target.querySelector<HTMLInputElement>('dialog input')!;
+    input.value = 'folder';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.form!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await vi.waitFor(() => {
+      flushSync();
+      expect(target.querySelector('.operation-status')).not.toBeNull();
+    });
+  };
+  await startOperation();
+  emit('close-requested');
+  expect(title()).toBe('Quit myCmd?');
+  expect(document.activeElement?.textContent).toBe('Keep running');
+  expect(api.stopAndQuit).not.toHaveBeenCalled();
+
+  // It finishes while the question is open: nothing is left to ask.
+  emit('operation-progress', { operationId: 'operation', state: 'completed' });
+  await vi.waitFor(() => {
+    flushSync();
+    expect(title()).toBeUndefined();
+  });
+
+  await startOperation();
+  emit('close-requested');
+  quit().click();
+  flushSync();
+  expect(api.stopAndQuit).toHaveBeenCalledOnce();
+  expect(quit().disabled).toBe(true);
 });

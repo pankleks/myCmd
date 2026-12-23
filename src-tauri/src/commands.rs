@@ -151,6 +151,27 @@ mod tests {
     }
 
     #[test]
+    fn editing_recognizes_files_that_opening_would_run() {
+        let runs = |name: &str| opening_runs(std::path::Path::new(name));
+        for name in ["setup.BAT", "a.cmd", "a.vbs", "a.js", "a.reg", "x.command"] {
+            assert!(runs(name), "{name}");
+        }
+        for name in ["notes.txt", "a.json", "photo.jpg", "bat", "missing"] {
+            assert!(!runs(name), "{name}");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("configure");
+            std::fs::write(&path, "#!/bin/sh").unwrap();
+            assert!(!opening_runs(&path));
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(opening_runs(&path));
+        }
+    }
+
+    #[test]
     fn editor_launch_failure_keeps_the_file() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("file with spaces & symbols.txt");
@@ -591,6 +612,58 @@ pub fn take_config_notice() -> Option<String> {
     config::take_reset_notice()
 }
 
+/// Files that Windows or macOS runs when they are "opened". Editing one must
+/// never start it, so these go to a plain text editor instead.
+#[cfg(any(windows, target_os = "macos", test))]
+fn opening_runs(path: &std::path::Path) -> bool {
+    const RUNNABLE: [&str; 38] = [
+        // Windows programs, installers and scripts.
+        "bat", "cmd", "com", "cpl", "exe", "hta", "inf", "jse", "js", "lnk", "msc", "msi", "msp",
+        "pif", "ps1", "psm1", "reg", "scr", "url", "vbe", "vbs", "ws", "wsf", "wsh",
+        // Scripts for installed interpreters, and macOS Terminal files.
+        "bash", "command", "csh", "fish", "jar", "ksh", "pl", "py", "pyw", "rb", "sh", "terminal",
+        "tool", "zsh",
+    ];
+    match path.extension() {
+        Some(extension) => {
+            let extension = extension.to_string_lossy().to_lowercase();
+            RUNNABLE.contains(&extension.as_str())
+        }
+        // macOS runs an executable file without an extension in Terminal.
+        #[cfg(unix)]
+        None => {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+        }
+        #[cfg(not(unix))]
+        None => false,
+    }
+}
+
+/// Opens the file in the system's own text editor.
+#[cfg(any(windows, target_os = "macos"))]
+fn open_as_text(path: &std::path::Path) -> Result<()> {
+    #[cfg(windows)]
+    let mut command = std::process::Command::new("notepad.exe");
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = std::process::Command::new("open");
+        command.arg("-t");
+        command
+    };
+    let mut child = command
+        .arg(path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|error| FsError::io(error, path))?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 fn edit(path: &std::path::Path, editor: Option<&str>) -> Result<()> {
     let path = filesystem::absolute(path)?;
     if !path.is_file() {
@@ -610,6 +683,10 @@ fn edit(path: &std::path::Path, editor: Option<&str>) -> Result<()> {
         });
         Ok(())
     } else {
+        #[cfg(any(windows, target_os = "macos"))]
+        if opening_runs(&path) {
+            return open_as_text(&path);
+        }
         open::that_detached(&path).map_err(|error| FsError::io(error, &path))
     }
 }
@@ -655,6 +732,19 @@ pub fn start_operation(app: AppHandle, manager: State<Manager>, operation: Opera
 #[tauri::command]
 pub fn cancel_operation(manager: State<Manager>, operation_id: String) {
     manager.cancel(&operation_id);
+}
+/// Stops running operations, then closes the app. One system call can take
+/// long (a trash of a big folder), so the wait has a limit.
+#[tauri::command]
+pub async fn stop_and_quit(app: AppHandle) -> Result<()> {
+    blocking("io_error", move || {
+        use tauri::Manager as _;
+        app.state::<Manager>()
+            .stop_all(std::time::Duration::from_secs(10));
+        app.exit(0);
+        Ok(())
+    })
+    .await
 }
 #[tauri::command]
 pub fn resolve_conflict(

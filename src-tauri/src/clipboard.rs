@@ -47,11 +47,12 @@ fn gnome_files(data: &[u8]) -> Result<(Vec<String>, bool)> {
 
 fn existing_paths(files: Vec<String>) -> Result<Vec<String>> {
     let mut paths = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for file in files {
         let path = local_path(&file)?;
         match std::fs::symlink_metadata(&path) {
             Ok(_) => {
-                if !paths.contains(&path) {
+                if seen.insert(path.clone()) {
                     paths.push(path);
                 }
             }

@@ -230,7 +230,9 @@ fn run_shell_controlled(
         use std::os::windows::process::CommandExt;
         let _ = interactive;
         let mut builder = Command::new(shell);
-        builder.arg("/C").arg(command);
+        // cmd.exe does not understand the \" that `arg` writes for a quote. With
+        // /S it removes exactly the outer pair and keeps the rest as typed.
+        builder.raw_arg(format!("/S /C \"{command}\""));
         builder.creation_flags(0x08000000); // CREATE_NO_WINDOW
         builder
     };
@@ -254,7 +256,17 @@ fn run_shell_controlled(
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        shell_command.process_group(0);
+        // A session of its own, which is also a process group. Started from a
+        // terminal, an interactive shell in the app's session would try to take
+        // that terminal over and be stopped by the system.
+        unsafe {
+            shell_command.pre_exec(|| {
+                if libc::setsid() < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
     }
     let mut child = shell_command
         .current_dir(cwd)
@@ -702,6 +714,43 @@ mod tests {
         assert!(result.cancelled);
         assert!(!result.success);
         assert!(!result.timed_out);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn commands_run_in_their_own_session() {
+        let _guard = SHELL_LOCK.lock().unwrap();
+        let result = execute(
+            "echo $$; cut -d' ' -f6 /proc/$$/stat",
+            "/",
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let lines: Vec<_> = result.stdout.lines().collect();
+        assert_eq!(lines.len(), 2, "{}", result.stdout);
+        assert_eq!(lines[0], lines[1]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn quotes_reach_the_command_as_typed() {
+        let _guard = SHELL_LOCK.lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("two words.txt"), "content").unwrap();
+        let run = |command: &str| {
+            execute(
+                command,
+                dir.path().to_str().unwrap(),
+                &AtomicBool::new(false),
+            )
+            .unwrap()
+        };
+        assert_eq!(run("type \"two words.txt\"").stdout.trim(), "content");
+        assert_eq!(
+            run("echo \"a\" & echo \"b c\"").stdout.matches('"').count(),
+            4
+        );
+        assert!(!run("echo \"a\"").stdout.contains('\\'));
     }
 
     #[test]

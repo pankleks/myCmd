@@ -9,6 +9,7 @@
   } from './components/OperationDialog.svelte';
   import ConflictDialog from './components/ConflictDialog.svelte';
   import GlobSelectionDialog from './components/GlobSelectionDialog.svelte';
+  import QuitDialog from './components/QuitDialog.svelte';
   import SettingsDialog from './components/SettingsDialog.svelte';
   import PropertiesDialog from './components/PropertiesDialog.svelte';
   import ConnectionsDialog from './components/ConnectionsDialog.svelte';
@@ -130,6 +131,32 @@
     },
   });
   let busy = $derived(operations.state.busy);
+  let quitDialog = $state<{ quitting: boolean }>();
+  // The question is void once the operation has finished by itself.
+  $effect(() => {
+    if (!busy && quitDialog && !quitDialog.quitting) closeQuitDialog();
+  });
+  /** The window was asked to close while the backend runs an operation. */
+  function closeRequested() {
+    if (busy) quitDialog ??= { quitting: false };
+    else void quit();
+  }
+  async function quit() {
+    quitDialog = { quitting: true };
+    flushSave();
+    try {
+      await api.stopAndQuit();
+    } catch (cause) {
+      quitDialog = undefined;
+      showError(errorMessage(cause), 'Quit failed');
+    }
+  }
+  function closeQuitDialog() {
+    quitDialog = undefined;
+    void tick().then(() => {
+      if (!modalOpen) focusPanel();
+    });
+  }
   const commands = createCommandController({
     run: api.runCommand,
     cancel: api.cancelCommand,
@@ -210,6 +237,7 @@
       searchDialog ||
       viewer ||
       conflict ||
+      quitDialog ||
       commandError ||
       error ||
       shortcutsOpen
@@ -806,6 +834,7 @@
           operations.conflict(payload),
         );
         unlisten.push(c);
+        unlisten.push(await listen('close-requested', closeRequested));
         const filesystemChanges = await listen<string>(
           'filesystem-changed',
           ({ payload }) => {
@@ -1455,6 +1484,11 @@
       {conflict}
       onresolve={resolve}
     />{/key}{/if}
+{#if quitDialog}<QuitDialog
+    quitting={quitDialog.quitting}
+    onquit={quit}
+    onclose={closeQuitDialog}
+  />{/if}
 {#if selectionDialog}<GlobSelectionDialog
     mode={selectionDialog.mode}
     onsubmit={applyGlobSelection}

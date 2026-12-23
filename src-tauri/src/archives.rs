@@ -2,7 +2,11 @@ use crate::{
     error::{blocking, FsError, Result},
     filesystem::{self, Entry, Listing},
 };
-use std::{collections::BTreeMap, fs::File, path::Path};
+use std::{
+    collections::{BTreeMap, HashSet},
+    fs::File,
+    path::Path,
+};
 
 const MAX_ENTRIES: usize = 100_000;
 const MAX_UNPACKED_BYTES: u64 = 8 * 1024 * 1024 * 1024;
@@ -46,6 +50,7 @@ pub fn delete_selected(
     for member in members {
         filesystem::validate_name(member)?;
     }
+    let members: HashSet<&str> = members.iter().map(String::as_str).collect();
     let path = filesystem::absolute(path)?;
     let original = std::fs::symlink_metadata(&path).map_err(|e| FsError::io(e, &path))?;
     if !original.is_file() || original.file_type().is_symlink() || original.permissions().readonly()
@@ -60,7 +65,7 @@ pub fn delete_selected(
     let mut keep = |name: &str| -> Result<bool> {
         // Like extraction: unselected members are copied raw, never resolved,
         // so an unsafe name only blocks a selection that contains it.
-        if !selected(name, directory, members) {
+        if !selected(name, directory, &members) {
             return Ok(true);
         }
         let safe = safe_name(name).ok_or_else(|| error("Unsafe archive member path".into()))?;
@@ -210,7 +215,7 @@ pub fn delete_selected(
     } else {
         return Err(error("Only ZIP and 7z are supported".into()));
     }
-    if members.iter().any(|member| !removed.contains(member)) {
+    if members.iter().any(|member| !removed.contains(*member)) {
         return Err(error("Selected archive member no longer exists".into()));
     }
     check()?;
@@ -256,6 +261,7 @@ pub fn extract_selected(
     for member in members {
         filesystem::validate_name(member)?;
     }
+    let members: HashSet<&str> = members.iter().map(String::as_str).collect();
     let archive_path = filesystem::absolute(archive_path)?;
     let mut count = 0usize;
     let mut written = 0u64;
@@ -267,7 +273,7 @@ pub fn extract_selected(
         if count > MAX_ENTRIES {
             return Err(FsError::new("archive_limit", "Too many archive entries"));
         }
-        if !selected(name, directory, members) {
+        if !selected(name, directory, &members) {
             return Ok(());
         }
         let Some(name) = safe_name(name) else {
@@ -278,7 +284,7 @@ pub fn extract_selected(
         };
         let relative = relative.trim_end_matches('/');
         let first = relative.split('/').next().unwrap_or_default();
-        if !members.iter().any(|member| member == first) {
+        if !members.contains(first) {
             return Ok(());
         }
         found.insert(first.to_owned());
@@ -347,7 +353,7 @@ pub fn extract_selected(
             let folder = raw.is_dir();
             drop(raw);
             // Unsafe names outside the selection are never extracted, so they need not block it.
-            if !selected(&name, directory, members) {
+            if !selected(&name, directory, &members) {
                 continue;
             }
             let mut entry = archive
@@ -409,7 +415,7 @@ pub fn extract_selected(
     } else {
         return Err(archive_error("Only ZIP and 7z are supported".into()));
     }
-    if members.iter().any(|member| !found.contains(member)) {
+    if members.iter().any(|member| !found.contains(*member)) {
         return Err(archive_error(
             "Selected archive member no longer exists".into(),
         ));
@@ -425,11 +431,11 @@ fn has_extension(path: &Path, extension: &str) -> bool {
 }
 
 /// Whether a raw member name falls under one of the selected top-level members.
-fn selected(name: &str, directory: &str, members: &[String]) -> bool {
+fn selected(name: &str, directory: &str, members: &HashSet<&str>) -> bool {
     let name = name.replace('\\', "/");
     name.strip_prefix(directory).is_some_and(|relative| {
         let first = relative.split('/').next().unwrap_or_default();
-        members.iter().any(|member| member == first)
+        members.contains(first)
     })
 }
 

@@ -118,6 +118,8 @@ export const api = {
     invoke<string>('start_operation', { operation }),
   cancel: (operationId: string) =>
     invoke<void>('cancel_operation', { operationId }),
+  /** Stops running operations and closes the app. */
+  stopAndQuit: () => invoke<void>('stop_and_quit'),
   resolve: (operationId: string, resolution: Resolution) =>
     invoke<void>('resolve_conflict', { operationId, resolution }),
   watch: (paths: string[]) => invoke<void>('watch_directories', { paths }),

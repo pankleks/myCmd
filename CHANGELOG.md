@@ -8,6 +8,11 @@
 - A settings file that cannot be read is kept as `config.json.corrupt` instead of being replaced by default settings. A file that breaks while myCmd runs is left alone, and settings are not saved until it is fixed.
 - Deleting from a ZIP archive keeps its symbolic links and folder entries; links became text files before.
 - SFTP: an unknown server key is shown on its own page with Back focused, so pressing Enter twice no longer trusts a key that was not visible.
+- Closing the window during a file operation asks first; it used to stop the operation half way without a word.
+- Copying, moving or deleting very large selections starts quickly instead of comparing every item with every other.
+- Commands no longer hang when myCmd itself was started from a terminal (Linux, macOS).
+- Windows: commands with quotes, such as `type "two words.txt"`, reach the shell as typed.
+- Windows and macOS: F4 without a configured editor opens scripts and other runnable files in the system text editor (Notepad, TextEdit) instead of running them. To edit them elsewhere, set an editor in Settings.
 - A name typed for one conflict is no longer kept for the next one.
 
 ### Interface

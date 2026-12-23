@@ -41,6 +41,18 @@ fn main() {
         .manage(std::sync::Arc::new(updates::Updates::default()))
         .manage(commands::DirectorySizing::default())
         .manage(watcher::DirectoryWatchers::default())
+        // Closing the window ends the process: a running copy or move would stop
+        // half way. The app asks first and then calls `stop_and_quit`.
+        .on_window_event(|window, event| {
+            use tauri::{Emitter as _, Manager as _};
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.state::<operations::Manager>().running()
+                    && window.emit("close-requested", ()).is_ok()
+                {
+                    api.prevent_close();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             clipboard_commands::copy_files_to_clipboard,
             clipboard_commands::read_files_from_clipboard,
@@ -78,6 +90,7 @@ fn main() {
             commands::cancel_directory_sizing,
             commands::start_operation,
             commands::cancel_operation,
+            commands::stop_and_quit,
             commands::resolve_conflict,
             commands::load_config,
             commands::take_config_notice,

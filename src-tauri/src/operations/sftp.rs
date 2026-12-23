@@ -77,14 +77,17 @@ fn remote_sources(mut sources: Vec<String>) -> Result<Vec<String>> {
         *source = source.trim_end_matches('/').to_owned();
         name(source)?;
     }
-    sources.sort();
+    // By components, so that a folder's contents follow it directly: as plain
+    // text "/a.b" would come between "/a" and "/a/b".
+    sources.sort_by(|a, b| a.split('/').cmp(b.split('/')));
     sources.dedup();
     let mut result: Vec<String> = Vec::new();
     for source in sources {
-        if !result
-            .iter()
-            .any(|parent| source.starts_with(&format!("{parent}/")))
-        {
+        if !result.last().is_some_and(|parent| {
+            source
+                .strip_prefix(parent.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+        }) {
             result.push(source);
         }
     }
@@ -654,12 +657,13 @@ mod tests {
         assert_eq!(
             remote_sources(vec![
                 "/a/b".into(),
+                "/a.b".into(),
                 "/a".into(),
                 "/a".into(),
                 "/another".into()
             ])
             .unwrap(),
-            vec!["/a", "/another"]
+            vec!["/a", "/a.b", "/another"]
         );
         for sources in [vec![], vec!["/".into()], vec!["/safe/../escape".into()]] {
             assert!(remote_sources(sources).is_err());

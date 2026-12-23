@@ -163,6 +163,24 @@ impl Manager {
         });
         id
     }
+    pub fn running(&self) -> bool {
+        !self.controls.lock().unwrap().is_empty()
+    }
+    /// Cancels everything and waits until it has stopped and cleaned up its
+    /// temporary files. False when it is still busy after `limit`.
+    pub fn stop_all(&self, limit: Duration) -> bool {
+        for control in self.controls.lock().unwrap().values() {
+            control.cancel.store(true, Ordering::Relaxed);
+        }
+        let deadline = Instant::now() + limit;
+        while self.running() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
     pub fn cancel(&self, id: &str) {
         if let Some(c) = self.controls.lock().unwrap().get(id) {
             c.cancel.store(true, Ordering::Relaxed);
@@ -1288,9 +1306,10 @@ fn normalize_sources(sources: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
     }
     paths.sort();
     paths.dedup();
+    // Sorted by components, a folder's contents follow it directly.
     let mut result: Vec<PathBuf> = Vec::new();
     for p in paths {
-        if !result.iter().any(|parent| p.starts_with(parent)) {
+        if !result.last().is_some_and(|parent| p.starts_with(parent)) {
             result.push(p);
         }
     }
@@ -1314,6 +1333,43 @@ fn remove_leaf(p: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stopping_everything_waits_for_the_running_operation() {
+        let manager = Arc::new(Manager::default());
+        assert!(!manager.running());
+        assert!(manager.stop_all(Duration::ZERO));
+        let control = Arc::new(Control {
+            cancel: AtomicBool::new(false),
+            answer: Mutex::new(None),
+        });
+        manager
+            .controls
+            .lock()
+            .unwrap()
+            .insert("one".into(), control.clone());
+        assert!(manager.running());
+        assert!(!manager.stop_all(Duration::ZERO));
+        assert!(control.cancel.load(Ordering::Relaxed));
+        let worker = manager.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            worker.controls.lock().unwrap().remove("one");
+        });
+        assert!(manager.stop_all(Duration::from_secs(10)));
+    }
+    #[test]
+    fn selection_drops_items_inside_a_selected_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        fs::create_dir_all(root.join("a/b")).unwrap();
+        fs::create_dir(root.join("a.b")).unwrap();
+        let sources = ["a/b/c", "a.b", "a/b", "a", "a", "a.b/x", "ab"];
+        let sources = sources.map(|path| root.join(path)).to_vec();
+        assert_eq!(
+            normalize_sources(sources).unwrap(),
+            ["a", "a.b", "ab"].map(|path| root.join(path))
+        );
+    }
     #[test]
     fn extract_stages_in_the_destination_and_leaves_nothing_behind() {
         let dir = tempfile::tempdir().unwrap();
