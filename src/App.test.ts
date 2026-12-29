@@ -3,7 +3,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import App from './App.svelte';
 import { api } from './filesystem/api';
-import { commander, createPanel, rows } from './state/commander.svelte';
+import {
+  commander,
+  createPanel,
+  leaveSearch,
+  load,
+  rows,
+  startSearch,
+} from './state/commander.svelte';
 import { locationKey, searchSessions } from './filesystem/providers';
 import { listen } from '@tauri-apps/api/event';
 
@@ -40,6 +47,9 @@ vi.mock('./filesystem/api', () => ({
       })),
     })),
     systemActions: vi.fn(async () => {}),
+    diskSpace: vi.fn(async () => ({ total: 100, used: 50, available: 50 })),
+    analyzeDisk: vi.fn(),
+    properties: vi.fn(),
     start: vi.fn(async () => 'operation'),
     cancel: vi.fn(async () => {}),
     resolve: vi.fn(async () => {}),
@@ -418,6 +428,114 @@ it('keeps Shift+Tab in the path bar for moving focus', () => {
   );
   expect(event.defaultPrevented).toBe(false);
   expect(commander.left.path).toBe(leftPath);
+});
+
+it('shows a large item from Disk usage in the active panel, also a hidden one', async () => {
+  commander.roots = [{ name: '/', path: '/', type: 'root' }];
+  const item = (name: string) => ({
+    path: `/big/${name}`,
+    parent: '/big',
+    size: 5,
+  });
+  vi.mocked(api.analyzeDisk).mockResolvedValue({
+    folders: [item('.cache'), item('gone')],
+    files: [],
+    size: 10,
+    skipped: 0,
+  });
+  const list = vi.mocked(api.list).getMockImplementation()!;
+  vi.mocked(api.list).mockImplementation(async (path) =>
+    path === '/big'
+      ? {
+          path,
+          entries: ['.cache', 'other'].map((name) => ({
+            name,
+            path: `/big/${name}`,
+            type: 'file',
+            extension: '',
+            size: 5,
+            hidden: name.startsWith('.'),
+            directoryTarget: false,
+          })),
+        }
+      : list(path),
+  );
+  const choose = async (index: number) => {
+    keydown(target.querySelector('#list-left')!, 'F9', { altKey: true });
+    if (!target.querySelector('.items'))
+      target
+        .querySelector<HTMLButtonElement>('[aria-label="Analyze /"]')!
+        .click();
+    await vi.waitFor(() => {
+      flushSync();
+      expect(target.querySelector('.items')).not.toBeNull();
+    });
+    target.querySelectorAll<HTMLButtonElement>('.items button')[index].click();
+  };
+  await choose(0);
+  await vi.waitFor(() =>
+    expect(rows(commander.left)[commander.left.cursor]?.path).toBe(
+      '/big/.cache',
+    ),
+  );
+  flushSync();
+  expect(target.querySelector('dialog')).toBeNull();
+  expect(commander.right.path).toBe('/right');
+
+  await choose(1);
+  await vi.waitFor(() => {
+    flushSync();
+    expect(target.querySelector('.error-message')?.textContent).toBe(
+      '/big/gone no longer exists.',
+    );
+  });
+});
+
+it('lists the largest items from Disk usage in the panel, without deleted ones', async () => {
+  const deleted = new Set<string>();
+  vi.mocked(api.properties).mockImplementation(async (path) => {
+    if (deleted.has(path)) throw { code: 'not_found', message: 'gone' };
+    const name = path.split('/').pop()!;
+    return {
+      name,
+      path,
+      type: name === 'folder' ? 'directory' : 'file',
+      extension: '',
+      size: name === 'folder' ? 0 : name === 'big' ? 9 : 5,
+      hidden: name.startsWith('.'),
+      directoryTarget: false,
+      mode: null,
+      owner: null,
+      group: null,
+      readOnly: false,
+      linkTarget: null,
+      linkExists: null,
+    };
+  });
+  const panel = commander.left;
+  const names = () => rows(panel).map((row) => row.name);
+  await startSearch(panel, '/', '*', undefined, {
+    kind: 'folders',
+    items: ['/a/.small', '/b/big', '/c/folder'].map((path) => ({
+      path,
+      parent: '',
+      size: 7,
+    })),
+  });
+  flushSync();
+  expect(names()).toEqual(['..', 'folder', 'big', '.small']);
+  expect(rows(panel).map((row) => row.size)).toEqual([0, 7, 9, 5]);
+  expect(
+    target.querySelector<HTMLInputElement>('.panel.active .pathbar input')!
+      .value,
+  ).toBe('Largest folders — /');
+  deleted.add('/b/big');
+  await load(panel);
+  expect(names()).toEqual(['..', 'folder', '.small']);
+  expect(panel.skippedEntries).toBe(0);
+  await leaveSearch(panel);
+  expect(panel.path).toBe('/left');
+  expect(panel.sort.column).toBe('name');
 });
 
 it('runs function-key actions only without Ctrl, Alt or Meta', () => {

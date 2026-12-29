@@ -29,6 +29,7 @@
     ],
     ['Shift+F8 / Shift+Delete', 'Delete permanently'],
     ['F9', 'Settings'],
+    ['Alt+F9', 'Disk usage: free space, largest folders and files'],
     ['Alt+Enter', 'Properties of the focused local file or folder'],
     ['↑ / ↓ / ← / →', 'Move cursor; left/right go to first/last item'],
     ['Home / End', 'First / last item'],

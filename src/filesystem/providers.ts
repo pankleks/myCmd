@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { api } from './api';
 import { listen } from '@tauri-apps/api/event';
 import { SvelteMap } from 'svelte/reactivity';
-import type { FileEntry, Listing } from './types';
+import type { DiskItem, DiskItemKind, FileEntry, Listing } from './types';
 
 export type PanelLocation =
   | { kind: 'local'; path: string }
@@ -22,6 +22,8 @@ export interface SearchSession {
   root: string;
   pattern: string;
   text?: string;
+  /** Found by Disk usage: a fixed list instead of a search. */
+  largest?: { kind: DiskItemKind; items: DiskItem[] };
   returnPath: string;
   focusPath?: string;
   requestId?: string;
@@ -37,12 +39,52 @@ export async function cancelSearch(path: string) {
   const requestId = searchSession(path)?.requestId;
   if (requestId) await invoke('cancel_search', { requestId });
 }
+async function listLargest(
+  location: PanelLocation,
+  session: SearchSession,
+  items: DiskItem[],
+): Promise<Listing> {
+  const results = await Promise.allSettled(
+    items.map((item) => api.properties(item.path)),
+  );
+  // Items deleted since then just leave the list.
+  const failed = results.flatMap((result) =>
+    result.status === 'rejected' && result.reason?.code !== 'not_found'
+      ? [result.reason]
+      : [],
+  );
+  return {
+    path: locationKey(location),
+    parent: session.returnPath,
+    entries: results.flatMap((result, index) =>
+      result.status === 'fulfilled'
+        ? [
+            {
+              ...result.value,
+              // As analyzed: a folder has no size of its own.
+              size:
+                result.value.type === 'directory'
+                  ? items[index].size
+                  : result.value.size,
+              // The user asked for all of them.
+              hidden: false,
+              resource: { kind: 'local' as const, path: result.value.path },
+            },
+          ]
+        : [],
+    ),
+    skippedEntries: failed.length,
+    warnings: failed,
+  };
+}
 export const searchProvider: ContentProvider = {
   async list(location, onBatch) {
     if (location.kind !== 'search')
       throw new Error('Expected search location.');
     const session = searchSessions.get(location.sessionId);
     if (!session) throw new Error('Search session no longer exists.');
+    if (session.largest)
+      return listLargest(location, session, session.largest.items);
     const requestId = crypto.randomUUID();
     session.requestId = requestId;
     const resourceEntries = (entries: FileEntry[]) =>
@@ -162,6 +204,8 @@ export function locationLabel(path: string): string {
     return `SFTP · ${sftpNames.get(location.connectionId) ?? location.connectionId} — ${location.path}`;
   if (location.kind === 'search') {
     const session = searchSessions.get(location.sessionId);
+    if (session?.largest)
+      return `Largest ${session.largest.kind} — ${session.root}`;
     return session
       ? `Search: ${session.pattern}${session.text ? ` containing "${session.text}"` : ''} — ${session.root}`
       : 'Search results';

@@ -730,6 +730,32 @@ pub fn validate_name(name: &str) -> Result<()> {
     Ok(())
 }
 #[cfg(target_os = "linux")]
+fn mount_path(field: &str) -> PathBuf {
+    field
+        .replace("\\040", " ")
+        .replace("\\011", "\t")
+        .replace("\\012", "\n")
+        .replace("\\134", "\\")
+        .into()
+}
+
+/// Every mount point with the device or share mounted there.
+#[cfg(target_os = "linux")]
+pub fn mount_sources() -> std::collections::HashMap<PathBuf, String> {
+    fs::read_to_string("/proc/self/mountinfo")
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let (mount, filesystem) = line.split_once(" - ")?;
+            Some((
+                mount_path(mount.split_whitespace().nth(4)?),
+                filesystem.split_whitespace().nth(1)?.to_owned(),
+            ))
+        })
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
 fn visible_mount(line: &str) -> Option<PathBuf> {
     let (mount, filesystem) = line.split_once(" - ")?;
     let fields: Vec<_> = mount.split_whitespace().collect();
@@ -738,20 +764,15 @@ fn visible_mount(line: &str) -> Option<PathBuf> {
     if *fields.get(3)? != "/" {
         return None;
     }
-    let path = fields
-        .get(4)?
-        .replace("\\040", " ")
-        .replace("\\011", "\t")
-        .replace("\\012", "\n")
-        .replace("\\134", "\\");
+    let path = mount_path(fields.get(4)?);
     let fs: Vec<_> = filesystem.split_whitespace().collect();
     let kind = *fs.first()?;
     let source = *fs.get(1)?;
     if ["/proc", "/sys", "/dev", "/snap", "/var/lib/snapd", "/run"]
         .iter()
-        .any(|base| path == *base || path.starts_with(&format!("{base}/")))
-        && !(path.starts_with("/run/media/")
-            || path.starts_with("/run/user/") && kind == "fuse.gvfsd-fuse")
+        .any(|base| path.starts_with(base))
+        && !(path.starts_with("/run/media")
+            || path.starts_with("/run/user") && kind == "fuse.gvfsd-fuse")
     {
         return None;
     }
@@ -765,7 +786,7 @@ fn visible_mount(line: &str) -> Option<PathBuf> {
         "fuseblk" | "fuse.exfat" | "fuse.ntfs-3g" | "fuse.gvfsd-fuse"
     );
     if disk || network || user_mount {
-        Some(path.into())
+        Some(path)
     } else {
         None
     }

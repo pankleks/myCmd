@@ -12,6 +12,7 @@ import {
   searchSessions,
   searchSession,
   cancelSearch,
+  type SearchSession,
 } from '../filesystem/providers';
 export type Side = 'left' | 'right';
 export function createPanel(): PanelState {
@@ -387,6 +388,7 @@ export async function startSearch(
   root: string,
   pattern: string,
   text?: string,
+  largest?: SearchSession['largest'],
 ) {
   const id = crypto.randomUUID();
   const previous = searchSession(panel.path);
@@ -394,9 +396,11 @@ export async function startSearch(
     root,
     pattern,
     text,
+    largest,
     returnPath: previous?.returnPath ?? panel.path,
     focusPath: previous?.focusPath ?? rows(panel)[panel.cursor]?.path,
   });
+  if (largest) panel.sort = { column: 'size', direction: 'desc' };
   await load(panel, locationKey({ kind: 'search', sessionId: id }));
 }
 export async function leaveSearch(panel: PanelState) {

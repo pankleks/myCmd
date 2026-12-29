@@ -127,6 +127,7 @@ describe('panel control shortcuts', () => {
       '/files',
       '*.txt',
       'needle',
+      undefined,
     );
   });
   it.each(['p', 'P'])('delegates path-bar focus for Ctrl+%s', (key) => {

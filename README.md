@@ -25,6 +25,7 @@ myCmd is a keyboard-centric, two-panel file manager in the Norton / Total Comman
 - Compress selected files or folders to ZIP in the opposite panel (Alt+F5), with remembered Fast / Balanced / Smallest compression; symbolic links are skipped
 - Built-in command line for the active folder, plus opening a system terminal there (Ctrl+T)
 - Drive picker (Alt+F1 / Alt+F2), hidden-files toggle (Ctrl+H), file-list font sizing, resizable columns, Catppuccin file icons
+- Disk usage (Alt+F9): size, used and free space of each disk, and after **Analyze** its 100 largest folders and 100 largest files; choosing one shows it in the active panel, ready to delete, and **Open in panel** lists all the found folders or files there at once. Other disks mounted inside are not counted; sparse and hard-linked files count as the space they really take (Linux, macOS), and a folder that holds little besides one subfolder is left out in favor of that subfolder
 - Settings dialog (F9) and a shortcuts reference (F1)
 - File properties (Alt+Enter): copy the full path, calculate folder size, inspect symbolic links, and edit Unix permissions or the Windows read-only attribute without recursive changes
 - SFTP connections in either panel: SSH agent, private key, or password authentication; saved connection details without secrets; F5 uploads/downloads, remote rename, folder creation, and permanent deletion

@@ -57,6 +57,25 @@ export interface Root {
   path: string;
   type: 'drive' | 'mount' | 'home' | 'root';
 }
+export interface DiskSpace {
+  total: number;
+  used: number;
+  available: number;
+}
+export type DiskItemKind = 'folders' | 'files';
+export interface DiskItem {
+  path: string;
+  parent: string;
+  size: number;
+}
+/** The largest items of a disk, in descending order. */
+export interface DiskAnalysis {
+  folders: DiskItem[];
+  files: DiskItem[];
+  size: number;
+  /** Folders and files that could not be read. */
+  skipped: number;
+}
 export type Column = 'name' | 'extension' | 'size' | 'modified';
 export interface PanelState {
   readonly visibleRows?: (FileEntry & { parentEntry?: boolean })[];

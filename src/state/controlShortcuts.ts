@@ -45,7 +45,13 @@ export function handleControlShortcut(
           commander[commander.activePanel === 'left' ? 'right' : 'left'];
         const session = searchSession(active.path);
         if (session)
-          void startSearch(other, session.root, session.pattern, session.text);
+          void startSearch(
+            other,
+            session.root,
+            session.pattern,
+            session.text,
+            session.largest,
+          );
         else void load(other, active.path, rows(active)[active.cursor]?.path);
       }
       break;

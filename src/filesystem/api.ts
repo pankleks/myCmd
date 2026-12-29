@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { parseLocation } from './providers';
 import type {
+  DiskAnalysis,
+  DiskSpace,
   FileProperties,
   Listing,
   Root,
@@ -116,6 +118,10 @@ export const api = {
     invoke<number>('measure_directory', { path, requestId }),
   cancelDirectorySizing: (requestIds: string[]) =>
     invoke<void>('cancel_directory_sizing', { requestIds }),
+  diskSpace: (path: string) => invoke<DiskSpace>('disk_space', { path }),
+  /** Stopped by `cancelDirectorySizing`. */
+  analyzeDisk: (path: string, requestId: string) =>
+    invoke<DiskAnalysis>('analyze_disk', { path, requestId }),
   start: (operation: FileOperation) =>
     invoke<string>('start_operation', { operation }),
   cancel: (operationId: string) =>

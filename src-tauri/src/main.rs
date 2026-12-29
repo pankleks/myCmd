@@ -5,6 +5,7 @@ mod clipboard;
 mod clipboard_commands;
 mod commands;
 mod config;
+mod disk_usage;
 mod drag;
 mod error;
 mod filesystem;
@@ -89,6 +90,8 @@ fn main() {
             terminal::open_terminal,
             commands::measure_directory,
             commands::cancel_directory_sizing,
+            disk_usage::disk_space,
+            disk_usage::analyze_disk,
             commands::start_operation,
             commands::cancel_operation,
             commands::stop_and_quit,

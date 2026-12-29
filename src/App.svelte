@@ -15,6 +15,7 @@
   import ConnectionsDialog from './components/ConnectionsDialog.svelte';
   import ContextMenu, { type MenuItem } from './components/ContextMenu.svelte';
   import SearchDialog from './components/SearchDialog.svelte';
+  import DiskUsageDialog from './components/DiskUsageDialog.svelte';
   import ShortcutsDialog from './components/ShortcutsDialog.svelte';
   import { cdTarget } from './utils/cdCommand';
   import FileViewerDialog from './components/FileViewerDialog.svelte';
@@ -61,7 +62,11 @@
     sftpNames,
     cancelSearch,
   } from './filesystem/providers';
-  import type { FileEntry, SftpConnectResult } from './filesystem/types';
+  import type {
+    DiskItem,
+    FileEntry,
+    SftpConnectResult,
+  } from './filesystem/types';
   import type {
     Conflict,
     FileOperation,
@@ -207,6 +212,7 @@
     void tick().then(focusPanel);
   }
   let searchDialog = $state<{ side: Side; folder: string }>();
+  let diskUsageOpen = $state(false);
   let viewer = $state<{
     path: string;
     name: string;
@@ -234,9 +240,10 @@
   let active = $derived(commander[commander.activePanel]);
   // Either panel's search keeps its progress and Cancel while the other is active.
   let searchingPanel = $derived(
-    [commander.left, commander.right].find(
-      (panel) => panel.loading && !!searchSession(panel.path),
-    ),
+    [commander.left, commander.right].find((panel) => {
+      const session = searchSession(panel.path);
+      return panel.loading && !!session && !session.largest;
+    }),
   );
   let modalOpen = $derived(
     !!(
@@ -246,6 +253,7 @@
       propertiesDialog ||
       connectionsDialog ||
       searchDialog ||
+      diskUsageOpen ||
       viewer ||
       conflict ||
       quitDialog ||
@@ -516,6 +524,31 @@
     const panel = commander[searchDialog!.side];
     closeSearchDialog();
     void startSearch(panel, folder, pattern, text);
+  }
+  function openDiskUsage() {
+    if (!ready || busy || commandRunning || modalOpen) return;
+    quickFindClose();
+    diskUsageOpen = true;
+  }
+  function closeDiskUsage() {
+    diskUsageOpen = false;
+    void tick().then(focusPanel);
+  }
+  /** Opens the parent folder with the cursor on the item, ready to delete it. */
+  async function showDiskItem(item: DiskItem) {
+    const panel = active;
+    closeDiskUsage();
+    await load(panel, item.parent, item.path);
+    if (panel.error || panel.path !== item.parent) return;
+    const entry = panel.entries.find((entry) => entry.path === item.path);
+    if (!entry) {
+      showError(`${displayPath(item.path)} no longer exists.`);
+      return;
+    }
+    if (entry.hidden && !preferences.showHidden) {
+      setShowHidden(true);
+      panel.cursor = rows(panel).findIndex((row) => row.path === item.path);
+    }
   }
   function closeViewer() {
     viewer = undefined;
@@ -962,6 +995,11 @@
     if (modifiers(event) === 'alt' && event.key === 'F7') {
       event.preventDefault();
       requestSearch();
+      return;
+    }
+    if (modifiers(event) === 'alt' && event.key === 'F9') {
+      event.preventDefault();
+      openDiskUsage();
       return;
     }
     if (
@@ -1441,6 +1479,12 @@
         title="F9 — Settings"><kbd>F9</kbd><span>Settings</span></button
       >
       <button
+        disabled={!ready || busy || commandRunning}
+        onclick={openDiskUsage}
+        title="Alt+F9 — Disk usage: the largest folders and files"
+        ><kbd>Alt+F9</kbd><span>Disk usage</span></button
+      >
+      <button
         disabled={!ready || busy || commandRunning || navigating(active)}
         onclick={requestProperties}
         title="Alt+Enter — Properties of the focused local file or folder"
@@ -1481,6 +1525,15 @@
     roots={commander.roots}
     onsubmit={submitSearch}
     onclose={closeSearchDialog}
+  />{/if}
+{#if diskUsageOpen}<DiskUsageDialog
+    roots={commander.roots}
+    onshow={(item) => void showDiskItem(item)}
+    onshowall={(root, kind, items) => {
+      closeDiskUsage();
+      void startSearch(active, root, '*', undefined, { kind, items });
+    }}
+    onclose={closeDiskUsage}
   />{/if}
 {#if dialog}<OperationDialog
     {...dialog}
