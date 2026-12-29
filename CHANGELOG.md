@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.29] - 2026-12-29
 
 - Disk usage (Alt+F9) shows the size, used and free space of each disk, and finds its largest folders and files. Choosing one opens its folder in the active panel with the cursor on it; "Open in panel" lists all the found folders or files there, to select and delete several at once. The list is kept until myCmd closes, so you can delete something and come back.
 
